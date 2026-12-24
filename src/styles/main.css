@@ -1,0 +1,1240 @@
+:root {
+  --wood-dark: #231107;
+  --wood-mid: #47230d;
+  --wood-light: #6a3616;
+  --wood-border: rgba(240, 184, 72, 0.56);
+  --wood-border-soft: rgba(240, 184, 72, 0.30);
+  --gold: #fde047;
+  --gold-deep: #d97706;
+  --emerald: #4ade80;
+  --sky: #38bdf8;
+  --coral: #fb7185;
+  --cream: #fffbeb;
+  --parchment-muted: #e7c998;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 18%, #361c0d 0%, #1d0e06 66%, #0f0703 100%);
+  color: var(--cream);
+  font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+  touch-action: none;
+}
+
+.game-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+.loading-card {
+  text-align: center;
+  background: linear-gradient(180deg, rgba(74, 38, 15, 0.94), rgba(38, 18, 7, 0.96));
+  border: 2px solid var(--wood-border);
+  border-radius: 20px;
+  padding: 28px 36px;
+  max-width: 90vw;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.loading-title {
+  margin: 10px 0 6px;
+  font-family: 'Fredoka', sans-serif;
+  color: var(--gold);
+  font-size: clamp(20px, 3vw, 30px);
+}
+
+.loading-sub {
+  margin: 0;
+  color: var(--parchment-muted);
+  font-size: 14px;
+}
+
+/* =========================================================
+   DESKTOP / WIDE VIEWPORT FRAME (Crisp 16:10 Storybook Stage)
+   ========================================================= */
+.viewport-frame {
+  position: relative;
+  width: min(100vw, calc(100dvh * 1.6));
+  max-width: 1280px;
+  aspect-ratio: 16 / 10;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow:
+    0 26px 76px rgba(0, 0, 0, 0.72),
+    0 0 0 2px rgba(234, 179, 8, 0.34),
+    inset 0 1px 0 rgba(255, 245, 200, 0.25);
+  background: var(--wood-dark);
+}
+
+.viewport-frame.amiga-mode {
+  border-radius: 10px;
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.85),
+    0 0 0 2px #475569;
+}
+
+.stage-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--wood-dark);
+}
+
+canvas#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* =========================================================
+   2026 HD STORYBOOK CARVED-WOOD TOP HUD
+   ========================================================= */
+.hd-hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 24.1%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 2.25fr) minmax(0, 1.18fr);
+  align-items: center;
+  gap: clamp(6px, 0.9vw, 14px);
+  padding: clamp(6px, 0.9vw, 13px) clamp(10px, 1.5vw, 20px);
+  pointer-events: none;
+  z-index: 12;
+  transition: opacity 0.2s ease;
+}
+
+.hd-hud.hidden {
+  display: none;
+}
+
+.hud-card {
+  pointer-events: auto;
+  height: 100%;
+  background: linear-gradient(180deg, rgba(94, 49, 20, 0.92), rgba(50, 24, 9, 0.95));
+  border: 2px solid var(--wood-border);
+  border-radius: clamp(10px, 1.1vw, 15px);
+  padding: clamp(4px, 0.65vw, 9px) clamp(8px, 1vw, 14px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 240, 185, 0.34),
+    inset 0 -2px 0 rgba(22, 9, 3, 0.65);
+  min-width: 0;
+}
+
+.hud-label {
+  font-size: clamp(8.5px, 0.9vw, 11.5px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fcd34d;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.hud-mode-pill {
+  font-size: clamp(8px, 0.78vw, 10px);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.hud-score-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hud-score-val {
+  font-family: 'Fredoka', 'Outfit', sans-serif;
+  font-size: clamp(16px, 2.25vw, 30px);
+  font-weight: 700;
+  color: #fffef0;
+  letter-spacing: 0.05em;
+  line-height: 1.02;
+  text-shadow: 0 2px 0 #3b1906, 0 4px 10px rgba(0, 0, 0, 0.45);
+}
+
+.hud-hearts {
+  display: flex;
+  align-items: center;
+  gap: clamp(3px, 0.4vw, 6px);
+  font-size: clamp(12px, 1.45vw, 20px);
+  line-height: 1;
+}
+
+.heart-full {
+  color: #ff4d6d;
+  text-shadow: 0 2px 0 #590d22;
+  filter: drop-shadow(0 0 6px rgba(255, 77, 109, 0.5));
+}
+
+.heart-empty {
+  color: rgba(255, 224, 178, 0.24);
+}
+
+.classic-badge {
+  font-size: clamp(8px, 0.78vw, 10.5px);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(234, 88, 12, 0.28);
+  border: 1px solid rgba(253, 224, 71, 0.55);
+  color: #fde047;
+  font-weight: 800;
+}
+
+/* Inventory Satchel Strip */
+.hud-inv-card {
+  gap: clamp(3px, 0.45vw, 6px);
+}
+
+.inv-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(4px, 0.65vw, 9px);
+  flex: 1;
+  min-height: 0;
+}
+
+.inv-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: linear-gradient(180deg, rgba(42, 20, 8, 0.88), rgba(28, 13, 5, 0.94));
+  border: 1.5px solid rgba(217, 155, 56, 0.34);
+  border-radius: clamp(7px, 0.8vw, 11px);
+  padding: clamp(2px, 0.35vw, 5px) clamp(3px, 0.45vw, 6px);
+  color: var(--cream);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.inv-slot:hover {
+  background: rgba(84, 42, 16, 0.86);
+  border-color: rgba(250, 204, 21, 0.6);
+}
+
+.inv-slot.selected {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, rgba(161, 98, 7, 0.52), rgba(92, 46, 12, 0.78));
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.34), inset 0 1px 0 rgba(255, 250, 205, 0.4);
+}
+
+.inv-slot-key {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: clamp(7.5px, 0.72vw, 10px);
+  font-weight: 800;
+  color: rgba(253, 224, 71, 0.65);
+  line-height: 1;
+}
+
+.inv-slot.selected .inv-slot-key {
+  color: var(--gold);
+}
+
+.inv-slot-name {
+  font-size: clamp(8px, 0.82vw, 11.5px);
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  color: #fffef0;
+}
+
+.inv-slot.empty .inv-slot-name {
+  color: rgba(231, 201, 152, 0.45);
+  font-weight: 600;
+}
+
+.inv-slot-icon {
+  width: clamp(18px, 2.3vw, 32px);
+  height: clamp(16px, 2.1vw, 28px);
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+/* Right card: Pirate Doubloons + Quick Buttons */
+.hud-coins-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.coin-counter {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 0.55vw, 8px);
+  font-family: 'Fredoka', 'Outfit', sans-serif;
+  font-size: clamp(15px, 2.05vw, 26px);
+  font-weight: 700;
+  color: var(--gold);
+  text-shadow: 0 2px 0 #5c2808, 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+.coin-dot {
+  width: clamp(14px, 1.65vw, 22px);
+  height: clamp(14px, 1.65vw, 22px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fffbeb 0%, #fde047 45%, #d97706 100%);
+  border: 2px solid #78350f;
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.55);
+  flex-shrink: 0;
+}
+
+.hud-tools {
+  display: flex;
+  gap: clamp(3px, 0.4vw, 6px);
+  flex-wrap: nowrap;
+}
+
+.hud-btn {
+  flex: 1;
+  border: 1.5px solid rgba(240, 184, 72, 0.42);
+  background: linear-gradient(180deg, #6d3a18, #45210b);
+  color: #fef3c7;
+  border-radius: clamp(6px, 0.65vw, 9px);
+  padding: clamp(3px, 0.4vw, 6px) clamp(4px, 0.5vw, 7px);
+  font-family: inherit;
+  font-size: clamp(8.5px, 0.82vw, 11.5px);
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 190, 0.24);
+}
+
+.hud-btn:hover {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #87491e, #592b0e);
+  color: #ffffff;
+}
+
+.hud-btn.active {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+/* Slim bottom bar shown ONLY in 1989 Amiga Classic Mode (tucked below white border, ZERO HUD overlap!) */
+.amiga-mini-bar {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 12, 6, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  z-index: 15;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.amiga-mini-bar .hud-btn {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  font-size: clamp(9px, 0.9vw, 11.5px);
+}
+
+.amiga-mini-bar.hidden {
+  display: none;
+}
+
+/* Floating Toast Notification */
+.toast-banner {
+  position: absolute;
+  top: 26.5%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, rgba(66, 33, 12, 0.95), rgba(36, 17, 6, 0.96));
+  border: 2px solid rgba(250, 204, 21, 0.78);
+  color: #fffef0;
+  padding: clamp(5px, 0.75vw, 9px) clamp(12px, 1.7vw, 22px);
+  border-radius: 999px;
+  font-family: 'Fredoka', 'Outfit', sans-serif;
+  font-size: clamp(11px, 1.3vw, 16px);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  z-index: 18;
+  max-width: 92%;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toast-banner.hidden {
+  display: none;
+}
+
+/* =========================================================
+   TITLE SCREEN / PAUSE / MESSAGE / GAMEOVER / MAP OVERLAYS
+   ========================================================= */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 2.4vw, 28px);
+  z-index: 30;
+  background: radial-gradient(circle at 50% 45%, rgba(36, 18, 7, 0.52), rgba(16, 8, 3, 0.84));
+  backdrop-filter: blur(4px);
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+/* Left-docked storybook title layout so Dizzy & Pirate Treasure Chest stay 100% visible on the right! */
+.title-overlay {
+  background: linear-gradient(
+    90deg,
+    rgba(28, 14, 6, 0.78) 0%,
+    rgba(28, 14, 6, 0.56) 44%,
+    rgba(28, 14, 6, 0.08) 64%,
+    rgba(28, 14, 6, 0.0) 100%
+  );
+  backdrop-filter: none;
+  justify-content: flex-start;
+  align-items: center;
+  padding: clamp(16px, 2.8vw, 38px);
+}
+
+.title-content {
+  width: min(53%, 590px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.4vw, 18px);
+}
+
+.title-header {
+  text-align: left;
+}
+
+.title-eyebrow {
+  display: inline-block;
+  font-size: clamp(9.5px, 0.95vw, 12px);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #fef08a;
+  background: rgba(66, 33, 12, 0.82);
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: clamp(6px, 0.8vw, 10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.title-logo {
+  margin: 0;
+  font-family: 'Fredoka', 'Outfit', sans-serif;
+  font-size: clamp(28px, 4.7vw, 60px);
+  font-weight: 700;
+  line-height: 0.96;
+  background: linear-gradient(180deg, #fffef5 0%, #fde047 48%, #f59e0b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 0 #78350f) drop-shadow(0 10px 22px rgba(0, 0, 0, 0.72));
+}
+
+.title-subtitle {
+  margin: clamp(6px, 0.7vw, 10px) 0 0;
+  font-size: clamp(11px, 1.15vw, 14.5px);
+  color: #fef3c7;
+  font-weight: 600;
+  line-height: 1.38;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+.title-panel {
+  width: 100%;
+  background: linear-gradient(180deg, rgba(66, 34, 14, 0.91), rgba(35, 17, 7, 0.94));
+  border: 2px solid var(--wood-border);
+  border-radius: 18px;
+  padding: clamp(12px, 1.6vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(9px, 1.1vw, 13px);
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 240, 190, 0.28);
+  backdrop-filter: blur(6px);
+}
+
+.btn-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.btn {
+  border: none;
+  border-radius: 12px;
+  padding: clamp(9px, 1.15vw, 13px) clamp(15px, 2vw, 24px);
+  font-family: 'Fredoka', 'Outfit', sans-serif;
+  font-size: clamp(13px, 1.35vw, 17px);
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn:active {
+  transform: scale(0.96);
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 45%, #d97706 100%);
+  color: #2b1204;
+  border: 2px solid #78350f;
+  box-shadow:
+    0 6px 18px rgba(217, 119, 6, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.btn-primary:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.btn-secondary {
+  background: linear-gradient(180deg, #16a34a 0%, #15803d 100%);
+  color: #fefce8;
+  border: 2px solid #4ade80;
+  box-shadow: 0 5px 14px rgba(21, 128, 61, 0.4);
+}
+
+.btn-secondary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-ghost {
+  background: rgba(74, 38, 15, 0.82);
+  color: #fef3c7;
+  border: 1.5px solid rgba(240, 184, 72, 0.36);
+}
+
+.btn-ghost:hover {
+  background: rgba(105, 55, 22, 0.92);
+  border-color: var(--gold);
+  color: #ffffff;
+}
+
+.toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.toggle-chip {
+  background: linear-gradient(180deg, rgba(46, 22, 9, 0.92), rgba(29, 14, 5, 0.95));
+  border: 1.5px solid rgba(240, 184, 72, 0.36);
+  border-radius: 11px;
+  padding: clamp(6px, 0.75vw, 9px) 6px;
+  color: var(--cream);
+  cursor: pointer;
+  text-align: center;
+  font-family: inherit;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.toggle-chip:hover {
+  border-color: var(--gold);
+  background: rgba(82, 42, 16, 0.92);
+}
+
+.toggle-chip small {
+  display: block;
+  font-size: clamp(8.5px, 0.8vw, 10px);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--parchment-muted);
+  margin-bottom: 2px;
+}
+
+.toggle-chip strong {
+  font-size: clamp(10.5px, 1.08vw, 13px);
+  color: var(--gold);
+}
+
+.controls-strip {
+  font-size: clamp(10px, 0.96vw, 12px);
+  color: var(--parchment-muted);
+  text-align: center;
+  line-height: 1.48;
+}
+
+.controls-strip kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(34, 16, 6, 0.95);
+  border: 1px solid rgba(240, 184, 72, 0.45);
+  color: #fffbeb;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.92em;
+}
+
+/* Parchment Dialogue Scroll Modal */
+.scroll-modal {
+  width: min(92%, 620px);
+  background: linear-gradient(180deg, #fef3c7 0%, #fde68a 52%, #f4cc82 100%);
+  color: #3b1d06;
+  border: 4px solid #78350f;
+  border-radius: 18px;
+  padding: clamp(16px, 2.6vw, 30px);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.72),
+    inset 0 0 0 3px rgba(255, 251, 235, 0.68);
+  text-align: center;
+}
+
+.scroll-modal h2 {
+  margin: 0 0 12px;
+  font-family: 'Fredoka', sans-serif;
+  font-size: clamp(18px, 2.2vw, 26px);
+  color: #7c2d12;
+  letter-spacing: 0.05em;
+}
+
+.scroll-lines {
+  font-size: clamp(14px, 1.65vw, 20px);
+  font-weight: 700;
+  line-height: 1.5;
+  margin-bottom: 18px;
+  color: #291304;
+}
+
+/* Captain's Cabin Map & Pause Modal */
+.modal-card {
+  width: min(94%, 820px);
+  max-height: 92%;
+  overflow-y: auto;
+  background: linear-gradient(180deg, rgba(66, 34, 14, 0.97), rgba(34, 16, 6, 0.98));
+  border: 2.5px solid var(--wood-border);
+  border-radius: 20px;
+  padding: clamp(14px, 2vw, 24px);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-family: 'Fredoka', sans-serif;
+  font-size: clamp(18px, 2.1vw, 26px);
+  color: var(--gold);
+  text-shadow: 0 2px 0 #3b1906;
+}
+
+.map-canvas-wrap {
+  width: 100%;
+  background: #0d1b2a;
+  border: 2px solid rgba(240, 184, 72, 0.35);
+  border-radius: 12px;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.map-canvas-wrap canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.hint-box {
+  background: rgba(250, 204, 21, 0.14);
+  border: 1.5px solid rgba(250, 204, 21, 0.5);
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: #fef9c3;
+  font-size: clamp(12px, 1.3vw, 15px);
+  line-height: 1.45;
+}
+
+.journal-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat-pill {
+  background: rgba(34, 16, 6, 0.85);
+  border: 1.5px solid rgba(240, 184, 72, 0.3);
+  border-radius: 10px;
+  padding: 8px;
+  text-align: center;
+}
+
+.stat-pill small {
+  display: block;
+  font-size: 10px;
+  color: var(--parchment-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.stat-pill strong {
+  font-family: 'Fredoka', sans-serif;
+  font-size: clamp(14px, 1.5vw, 19px);
+  color: var(--gold);
+}
+
+/* =========================================================
+   MOBILE / TOUCH CONTROLS (Ergonomic Portrait + Landscape)
+   ========================================================= */
+.touch-controls {
+  display: none;
+  width: 100%;
+  max-width: 900px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  z-index: 25;
+}
+
+.touch-controls.visible {
+  display: flex;
+}
+
+.touch-dpad {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.touch-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.touch-sub-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.t-btn {
+  border: 2.5px solid rgba(250, 204, 21, 0.58);
+  background: linear-gradient(180deg, rgba(94, 49, 20, 0.9), rgba(46, 22, 9, 0.94));
+  color: #fffbeb;
+  border-radius: 18px;
+  font-family: 'Fredoka', 'Outfit', sans-serif;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 240, 190, 0.3);
+  transition: transform 0.06s ease, background 0.08s ease;
+}
+
+.t-btn.pressed {
+  transform: scale(0.92);
+  background: rgba(250, 204, 21, 0.55);
+  border-color: #fef08a;
+}
+
+.t-dir {
+  width: 62px;
+  height: 62px;
+  font-size: 24px;
+}
+
+.t-jump {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.85), rgba(21, 128, 61, 0.94));
+  border-color: #86efac;
+  font-size: 13px;
+}
+
+.t-jump.pressed {
+  background: #4ade80;
+  color: #052e16;
+}
+
+.t-act {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.85), rgba(3, 105, 161, 0.94));
+  border-color: #7dd3fc;
+  font-size: 11.5px;
+}
+
+.t-drop {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.85), rgba(180, 83, 9, 0.94));
+  border-color: #fde047;
+  font-size: 11px;
+}
+
+/* =========================================================
+   MOBILE PORTRAIT (e.g. 390x844 iPhone):
+   - Full-width 2-row Storybook HUD cleanly ABOVE the playfield!
+   - Playfield crops unused top canvas wood bar -> bigger gameplay!
+   - All 5 touch buttons comfortably sized with ZERO clipping!
+   - Overlays use full viewport height so Title/Map/Pause shine!
+   ========================================================= */
+@media (max-width: 680px) and (orientation: portrait) {
+  .game-shell {
+    justify-content: flex-start;
+    padding-top: max(6px, env(safe-area-inset-top));
+  }
+
+  .viewport-frame {
+    width: 100vw;
+    max-width: none;
+    aspect-ratio: auto;
+    border-radius: 0;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    background: transparent;
+  }
+
+  /* Docked full-width 2-row Storybook HUD ABOVE canvas (zero collision, zero overflow!) */
+  .hd-hud {
+    position: static;
+    height: auto;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    grid-template-rows: auto auto;
+    gap: 6px;
+    padding: 6px 8px 8px;
+    background: linear-gradient(180deg, #3c1e0c, #241106);
+    border-bottom: 2px solid var(--wood-border);
+  }
+
+  .hud-card {
+    height: auto;
+    padding: 6px 8px;
+    border-radius: 10px;
+    gap: 3px;
+  }
+
+  .hud-score-card {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .hud-right-card {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 4px;
+  }
+
+  .hud-inv-card {
+    grid-column: 1 / span 2;
+    grid-row: 2;
+    padding: 5px 8px 6px;
+  }
+
+  .hud-label {
+    font-size: 9px;
+  }
+
+  .hud-score-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .hud-score-val {
+    font-size: 18px;
+  }
+
+  .hud-hearts {
+    font-size: 15px;
+    gap: 2px;
+  }
+
+  .coin-counter {
+    font-size: 17px;
+    gap: 5px;
+  }
+
+  .coin-dot {
+    width: 15px;
+    height: 15px;
+  }
+
+  .hud-tools {
+    gap: 4px;
+  }
+
+  .hud-btn {
+    padding: 4px 4px;
+    font-size: 10px;
+    border-radius: 7px;
+  }
+
+  .inv-slots {
+    gap: 6px;
+  }
+
+  .inv-slot {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 5px 6px 5px 18px;
+    min-height: 36px;
+    gap: 5px;
+  }
+
+  .inv-slot-key {
+    top: 50%;
+    left: 5px;
+    transform: translateY(-50%);
+    font-size: 10px;
+  }
+
+  .inv-slot-icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+
+  .inv-slot-name {
+    font-size: 10.5px;
+    text-align: left;
+  }
+
+  .stage-wrap {
+    width: 100vw;
+    aspect-ratio: 16 / 10;
+    height: auto;
+    border-radius: 0;
+    border-bottom: 2px solid var(--wood-border);
+  }
+
+  /* When HD HUD is docked above, crop canvas's top 49/200 empty wood bar for crisp full-width gameplay! */
+  .stage-wrap.hd-cropped {
+    aspect-ratio: 320 / 151;
+  }
+
+  .stage-wrap.hd-cropped canvas#game-canvas {
+    width: 100%;
+    height: auto;
+    transform: translateY(-24.5%);
+  }
+
+  .stage-wrap.hd-cropped .toast-banner {
+    top: 10px;
+  }
+
+  /* Full-screen modals & title screen on portrait mobile */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    padding: 16px 14px;
+  }
+
+  .title-overlay {
+    flex-direction: column;
+    background:
+      linear-gradient(
+        180deg,
+        rgba(28, 14, 6, 0.88) 0%,
+        rgba(28, 14, 6, 0.12) 28%,
+        rgba(28, 14, 6, 0.08) 54%,
+        rgba(28, 14, 6, 0.94) 76%
+      ),
+      url('/assets/hd/title_art.jpg') 66% 36% / cover no-repeat;
+    justify-content: space-between;
+    align-items: center;
+    padding: max(22px, env(safe-area-inset-top)) 14px max(22px, env(safe-area-inset-bottom));
+  }
+
+  .title-content {
+    width: 100%;
+    max-width: 420px;
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .title-header {
+    text-align: center;
+  }
+
+  .title-logo {
+    font-size: 34px;
+  }
+
+  .title-subtitle {
+    font-size: 11.5px;
+    margin-top: 4px;
+  }
+
+  .toggle-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .toggle-chip strong {
+    font-size: 10px;
+  }
+
+  .controls-strip {
+    display: none;
+  }
+
+  .journal-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* Handheld console lower deck: ergonomic mid-lower thumb zone fitting cleanly inside 390px! */
+  .touch-controls.visible {
+    flex: 1;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 12px max(34px, env(safe-area-inset-bottom));
+    gap: 8px;
+    background: radial-gradient(circle at 50% 42%, rgba(74, 38, 15, 0.42), rgba(20, 9, 4, 0.92));
+  }
+
+  .touch-dpad {
+    gap: 8px;
+  }
+
+  .touch-actions {
+    gap: 8px;
+  }
+
+  .touch-sub-actions {
+    gap: 6px;
+  }
+
+  .t-dir {
+    width: 58px;
+    height: 58px;
+    font-size: 22px;
+  }
+
+  .t-drop {
+    width: 50px;
+    height: 50px;
+    font-size: 10px;
+  }
+
+  .t-act {
+    width: 54px;
+    height: 54px;
+    font-size: 10.5px;
+  }
+
+  .t-jump {
+    width: 66px;
+    height: 66px;
+    font-size: 12px;
+  }
+}
+
+/* =========================================================
+   MOBILE LANDSCAPE (e.g. 844x390 iPhone):
+   - Stage stays crisp 16:10 centered (624x390)
+   - Touch buttons dock cleanly in the 110px LEFT & RIGHT margins
+     with ZERO overlap on the gameplay canvas!
+   ========================================================= */
+@media (max-height: 560px) and (orientation: landscape) {
+  .viewport-frame {
+    width: min(100vw, calc(100dvh * 1.6));
+    border-radius: 0;
+  }
+
+  .hd-hud {
+    gap: 6px;
+    padding: 4px 8px;
+  }
+
+  .hud-card {
+    padding: 3px 7px;
+    border-radius: 8px;
+  }
+
+  .hud-label {
+    font-size: 8px;
+  }
+
+  .hud-score-val {
+    font-size: 15px;
+  }
+
+  .hud-hearts {
+    font-size: 12px;
+  }
+
+  .coin-counter {
+    font-size: 15px;
+  }
+
+  .inv-slot-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .inv-slot-name {
+    font-size: 8.5px;
+  }
+
+  .hud-btn {
+    padding: 2px 4px;
+    font-size: 8.5px;
+  }
+
+  .title-overlay {
+    padding: 12px 18px;
+  }
+
+  .title-content {
+    width: 56%;
+    gap: 6px;
+  }
+
+  .title-logo {
+    font-size: 28px;
+  }
+
+  .title-subtitle,
+  .controls-strip {
+    display: none;
+  }
+
+  .title-panel {
+    padding: 10px 12px;
+    gap: 7px;
+  }
+
+  .btn {
+    padding: 7px 14px;
+    font-size: 12.5px;
+  }
+
+  /* Dock controls into the left & right side gutters OUTSIDE the centered 624x390 canvas! */
+  .touch-controls.visible {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: 0;
+    max-width: none;
+    pointer-events: none;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 8px max(8px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+  }
+
+  .touch-controls.visible .t-btn {
+    pointer-events: auto;
+    opacity: 0.92;
+  }
+
+  .touch-dpad {
+    gap: 6px;
+  }
+
+  .t-dir {
+    width: 44px;
+    height: 58px;
+    font-size: 20px;
+    border-radius: 14px;
+  }
+
+  .touch-actions {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .touch-sub-actions {
+    gap: 6px;
+  }
+
+  .t-drop,
+  .t-act {
+    width: 44px;
+    height: 44px;
+    font-size: 9.5px;
+  }
+
+  .t-jump {
+    width: 64px;
+    height: 64px;
+    font-size: 11.5px;
+    margin-right: 12px;
+  }
+}
