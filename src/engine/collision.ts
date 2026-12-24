@@ -105,20 +105,52 @@ export class CollisionMap {
   }
 
   /**
-   * Checks a vertical wall slice matching Amiga $0489E / $048D4 (checks 3 vertical probes above feet).
+   * Checks a vertical wall slice matching Amiga $0489E / $048D4.
+   * When grounded, leaves the bottom 6px clear for smooth slope step-up while blocking 7px+ ledges.
+   * When airborne, probes down to feetY - 3 so Dizzy never clips sideways into platform edges mid-jump.
    */
   public isWallSolid(
     x: number,
     feetY: number,
     dynObjs: RuntimeDynObj[],
     data: GameData,
-    roomId: number
+    roomId: number,
+    onGround = true
   ): boolean {
-    // Amiga probes feetY - 10, feetY - 14, feetY - 18 (so 3-4px slopes/ledges don't block walking!)
+    if (onGround) {
+      // Exact Amiga $0489E/$048D4 probes (feetY - 10, -14, -18) so steep 8px rope-bridge logs are smoothly walkable!
+      return (
+        this.isSolid(x, feetY - 10, dynObjs, data, roomId) ||
+        this.isSolid(x, feetY - 14, dynObjs, data, roomId) ||
+        this.isSolid(x, feetY - 18, dynObjs, data, roomId)
+      );
+    }
     return (
+      this.isSolid(x, feetY - 4, dynObjs, data, roomId) ||
       this.isSolid(x, feetY - 9, dynObjs, data, roomId) ||
       this.isSolid(x, feetY - 14, dynObjs, data, roomId) ||
       this.isSolid(x, feetY - 18, dynObjs, data, roomId)
     );
+  }
+
+  /**
+   * Finds the nearest solid floor Y below (x, startY) within maxDist pixels for snapping dropped items.
+   */
+  public findFloorBelow(
+    x: number,
+    w: number,
+    startY: number,
+    maxDist: number,
+    dynObjs: RuntimeDynObj[],
+    data: GameData,
+    roomId: number
+  ): number | null {
+    const limit = Math.min(PLAY_BOTTOM, Math.floor(startY + maxDist));
+    for (let y = Math.floor(startY); y <= limit; y++) {
+      if (this.isSpanSolid(x + 2, x + Math.max(4, w - 2), y, dynObjs, data, roomId)) {
+        return y;
+      }
+    }
+    return null;
   }
 }

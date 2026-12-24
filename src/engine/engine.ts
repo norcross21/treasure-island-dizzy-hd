@@ -52,16 +52,19 @@ export const TITLE_ROOM = 0x27;
 export const TITLE_X = 0x28 * 5; // 200
 export const TITLE_Y = 0x7a; // 122
 
-// Exact Amiga physics calibrated to 50Hz fixed sub-steps (4 substeps = 1 Amiga 12.5Hz tick)
+// Exact 1989 Amiga 25Hz physics calibrated smoothly to 50Hz fixed sub-steps ($044BE: cmpi.b #2)
 export const FIXED_DT = 1 / 50;
-const WALK_SPEED = 66; // px/sec (Amiga: 5px * 12.5Hz = 62.5px/s — crisp & responsive!)
-const GRAVITY = 156; // px/sec^2 (matches Amiga +1 per 12.5Hz tick = 156.25 px/s^2!)
-const MAX_FALL = 148; // px/sec
-const NORMAL_JUMP_VY = -104; // Apex ~34px (Amiga: ~28-31px, +3px subtle modern grace!)
-const POGO_JUMP_VY = -252; // Apex ~203px (launches cleanly from $30 -> $50 -> $70 Island in the Sky!)
-const SWIM_JUMP_VY = -82; // Flippers underwater stroke
-const SWIM_POGO_VY = -132;
-const STEP_UP_MAX = 5; // Smoothly climbs 3-5px beach & rope-bridge slopes
+const WALK_SPEED = 118; // px/sec (Amiga 25Hz * 5px = 125px/s — crisp, snappy & responsive!)
+const GRAVITY = 600; // px/sec^2 (Amiga 25Hz +1/tick = 625px/s^2 — zero floaty moon gravity!)
+const FALL_GRAVITY = 660; // px/sec^2 (tight modern landing feel!)
+const MAX_FALL = 265; // px/sec
+const NORMAL_JUMP_VY = -205; // Apex ~35px in 0.66s round-trip (matches Amiga 28-31px + modern grace!)
+const POGO_JUMP_VY = -496; // Apex ~205px (launches cleanly $30 -> $50 -> $70 Island in the Sky!)
+const SWIM_GRAVITY = 260; // px/sec^2 (fluid underwater buoyancy)
+const SWIM_MAX_FALL = 140; // px/sec
+const SWIM_JUMP_VY = -148; // Flippers underwater stroke
+const SWIM_POGO_VY = -235;
+const STEP_UP_MAX = 9; // Smoothly climbs up to 9px steep canopy & lagoon rope-bridge logs (matches Amiga feetY - 10 wall probe!)
 
 const SAVE_KEY = 'tid_hd_save_v1';
 
@@ -94,6 +97,9 @@ export class DizzyEngine {
   private prevActionDown = false;
   private prevDropDown = false;
   private prevJumpDown = false;
+  private messageLockTimer = 0;
+  private justRevealedIdx = -1;
+  private justRevealedTimer = 0;
   public invulnTimer = 0;
   public oxygen = 1.0; // 1.0 full, drains when underwater without snorkel in Modern Mode
   public hearts = 3;
@@ -153,7 +159,6 @@ export class DizzyEngine {
   private cheatBuffer = '';
 
   // Dynamic object timing counters matching Amiga $6900 (speed dividers 0..3)
-  private dynTickAccum = 0;
   private dynDivCounters = [0, 0, 0, 0];
   public waterAnimTime = 0;
 
@@ -322,6 +327,26 @@ export class DizzyEngine {
     this.particles = [];
     this.shopGreetedInRoom = false;
     this.collision.buildForRoom(this.getCurrentRoom());
+
+    // Automatic room-edge floor clearance nudge (fixes rooms whose floor heights step up 4-15px at screen borders!)
+    if (
+      this.collision.isSpanSolid(this.x + 6, this.x + 19, this.y - 1, this.dynObjects, this.data, this.room) ||
+      this.collision.isSpanSolid(this.x + 6, this.x + 19, this.y - 5, this.dynObjects, this.data, this.room)
+    ) {
+      for (let up = 1; up <= 16; up++) {
+        const testY = this.y - up;
+        if (testY < PLAY_TOP + 18) break;
+        if (
+          !this.collision.isSpanSolid(this.x + 6, this.x + 19, testY - 1, this.dynObjects, this.data, this.room) &&
+          !this.collision.isSpanSolid(this.x + 6, this.x + 19, testY - 16, this.dynObjects, this.data, this.room)
+        ) {
+          this.y = testY;
+          this.prevY = testY;
+          break;
+        }
+      }
+    }
+
     this.wasUnderwater = this.isUnderwater();
 
     // Award 1,000 points for discovering a new room (matches Amiga $05A46!)
@@ -372,6 +397,9 @@ export class DizzyEngine {
     this.activeMessage = { id: msgId, title, lines, speaker: title };
     if (this.phase === 'playing') {
       this.phase = 'message';
+      this.messageLockTimer = 0.16;
+      this.prevActionDown = true;
+      this.prevJumpDown = true;
       this.emitSound('scroll');
     }
   }
@@ -476,7 +504,9 @@ export class DizzyEngine {
     }
 
     if (this.phase === 'message') {
-      if ((input.action && !this.prevActionDown) || (input.jump && !this.prevJumpDown)) {
+      if (this.messageLockTimer > 0) {
+        this.messageLockTimer = Math.max(0, this.messageLockTimer - FIXED_DT);
+      } else if ((input.action && !this.prevActionDown) || (input.jump && !this.prevJumpDown)) {
         this.dismissMessage();
       }
       this.prevActionDown = input.action;
@@ -505,6 +535,10 @@ export class DizzyEngine {
     this.playTimeSec += FIXED_DT;
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - FIXED_DT);
     if (this.drunkTimer > 0) this.drunkTimer = Math.max(0, this.drunkTimer - FIXED_DT);
+    if (this.justRevealedTimer > 0) {
+      this.justRevealedTimer = Math.max(0, this.justRevealedTimer - FIXED_DT);
+      if (this.justRevealedTimer === 0) this.justRevealedIdx = -1;
+    }
 
     // Handle Magic Stone teleport sequence ($041D8)
     if (this.teleportTimer > 0) {
@@ -554,8 +588,10 @@ export class DizzyEngine {
       this.prevJumpDown = input.jump;
       return;
     }
+    this.autoCollectVisibleCoins();
     this.handleItemPickupOrDrop(input);
     this.checkPuzzleTriggers();
+    this.updateSafeGroundCheckpoint();
     this.computeNearbyPrompt();
 
     this.prevActionDown = input.action;
@@ -655,14 +691,13 @@ export class DizzyEngine {
     const wantDir: -1 | 0 | 1 = left && !right ? -1 : right && !left ? 1 : 0;
 
     if (this.onGround || canSwim || this.mode === 'modern') {
-      // Smooth air control in Modern mode; authentic committed jump momentum in Classic mode
-      const speedMul = underwater && !canSwim ? 0.72 : 1.0;
+      // Crisp, snappy ground/swim response + responsive Modern air control over ledges!
+      const speedMul = underwater && !canSwim ? 0.8 : 1.0;
       if (this.onGround || canSwim) {
         this.vx = wantDir * WALK_SPEED * speedMul;
       } else if (this.mode === 'modern') {
-        // Gentle responsive air steering without breaking classic jump arcs
         const targetVx = wantDir * WALK_SPEED * speedMul;
-        this.vx += (targetVx - this.vx) * 0.22;
+        this.vx += (targetVx - this.vx) * 0.44;
       }
     }
 
@@ -670,7 +705,6 @@ export class DizzyEngine {
     const wantsJump = this.mode === 'modern' ? this.jumpBufferTimer > 0 || (canSwim && jumpHeld) : jumpHeld;
     if (wantsJump) {
       if (this.coyoteTimer > 0) {
-        // Ground jump (or Pogo mega-jump! Works even while carrying Flippers underwater!)
         const isMega = this.pogoReady || this.cheats.superJump;
         this.vy = isMega ? POGO_JUMP_VY : NORMAL_JUMP_VY;
         this.vx = wantDir * WALK_SPEED;
@@ -683,8 +717,7 @@ export class DizzyEngine {
         this.squashY = 1.26;
         this.emitSound(isMega ? 'pogo' : 'jump');
         this.spawnBurst(this.x + 12, this.y, isMega ? '#ffe066' : '#ffffff', isMega ? 14 : 6, 'dust');
-      } else if (canSwim && (jumpPressed || (jumpHeld && this.vy > -18))) {
-        // Mid-water swim upward stroke with Flippers or ICANFLY
+      } else if (canSwim && (jumpPressed || (jumpHeld && this.vy > -35))) {
         const isMega = this.pogoReady || this.cheats.superJump;
         this.vy = isMega ? SWIM_POGO_VY : SWIM_JUMP_VY;
         this.onGround = false;
@@ -694,52 +727,73 @@ export class DizzyEngine {
       }
     }
 
-    // Apply gravity (lighter drag underwater)
-    const grav = underwater ? GRAVITY * 0.52 : GRAVITY;
-    this.vy = Math.min(underwater ? MAX_FALL * 0.58 : MAX_FALL, this.vy + grav * FIXED_DT);
+    // Apply gravity (snappier descent on land; smooth buoyancy + optional Down-dive underwater!)
+    if (underwater) {
+      this.vy = Math.min(SWIM_MAX_FALL, this.vy + SWIM_GRAVITY * FIXED_DT);
+      if (canSwim && rawInput.down) {
+        this.vy = Math.min(SWIM_MAX_FALL * 1.35, this.vy + 280 * FIXED_DT);
+      }
+    } else {
+      const grav = this.vy > 0 ? FALL_GRAVITY : GRAVITY;
+      this.vy = Math.min(MAX_FALL, this.vy + grav * FIXED_DT);
+    }
 
-    // Move horizontally with slope step-up (Amiga $0489E/$048D4 + $04840)
+    // Move horizontally with leading-edge validated slope step-up (NEVER wedges Dizzy when walking away from a wall!)
     if (Math.abs(this.vx) > 0.01) {
       const dx = this.vx * FIXED_DT;
       const nextX = this.x + dx;
       const probeX = dx < 0 ? nextX + 2 : nextX + 22;
 
-      if (!this.collision.isWallSolid(probeX, this.y, this.dynObjects, this.data, this.room)) {
-        this.x = nextX;
-        // If walking on ground and hitting a gentle upward slope (1..STEP_UP_MAX px), climb it smoothly!
+      if (!this.collision.isWallSolid(probeX, this.y, this.dynObjects, this.data, this.room, this.onGround)) {
         if (this.onGround) {
-          for (let up = 0; up < STEP_UP_MAX; up++) {
-            if (this.collision.isSpanSolid(this.x + 6, this.x + 19, this.y - 1, this.dynObjects, this.data, this.room)) {
-              this.y -= 1;
-            } else {
+          // Only check leading half + core foot span so brushing a wall behind Dizzy NEVER blocks walking away!
+          const leadLeft = dx < 0 ? nextX + 6 : nextX + 11;
+          const leadRight = dx < 0 ? nextX + 14 : nextX + 19;
+          let climbedY = this.y;
+          let clear = false;
+          for (let up = 0; up <= STEP_UP_MAX; up++) {
+            const tryY = this.y - up;
+            if (
+              !this.collision.isSpanSolid(leadLeft, leadRight, tryY - 1, this.dynObjects, this.data, this.room) &&
+              !this.collision.isSpanSolid(leadLeft, leadRight, tryY - 18, this.dynObjects, this.data, this.room)
+            ) {
+              climbedY = tryY;
+              clear = true;
               break;
             }
           }
+          if (clear) {
+            this.x = nextX;
+            this.y = climbedY;
+          } else {
+            this.vx = 0;
+          }
+        } else {
+          this.x = nextX;
         }
-      } else {
-        // Blocked horizontally by solid wall
+      } else if (this.onGround) {
         this.vx = 0;
       }
+    }
 
-      // Room left / right edge transitions (Amiga $042B0/$042C4: x <= 5 -> room-1, x >= 285 -> room+1)
-      if (this.x <= 5) {
-        const target = (this.room - 1) & 0xff;
-        if (this.data.rooms[String(target)]) {
-          this.enterRoom(target, 278, this.y);
-          return;
-        } else {
-          this.x = 6;
-          this.vx = 0;
-        }
-      } else if (this.x >= 285) {
-        const target = (this.room + 1) & 0xff;
-        if (this.data.rooms[String(target)]) {
-          this.enterRoom(target, 12, this.y);
-          return;
-        } else {
-          this.x = 284;
-          this.vx = 0;
-        }
+    // Unconditional room Left / Right edge transitions (works even while riding moving boats/platforms!)
+    if (this.x <= 5) {
+      const target = (this.room - 1) & 0xff;
+      if (this.data.rooms[String(target)]) {
+        this.enterRoom(target, 278, this.y);
+        return;
+      } else {
+        this.x = 6;
+        this.vx = 0;
+      }
+    } else if (this.x >= 285) {
+      const target = (this.room + 1) & 0xff;
+      if (this.data.rooms[String(target)]) {
+        this.enterRoom(target, 12, this.y);
+        return;
+      } else {
+        this.x = 284;
+        this.vx = 0;
       }
     }
 
@@ -752,18 +806,17 @@ export class DizzyEngine {
 
     for (let s = 0; s < steps; s++) {
       if (stepY < 0) {
-        // Rising — check head collision at y - 19 (matches Amiga $047F4: add - $13)
+        // Use round egg crown (x+8..x+17) for ceiling checks so brushing a side cliff never kills jump velocity!
         const nextY = this.y + stepY;
-        if (this.collision.isSpanSolid(this.x + 6, this.x + 19, nextY - 19, this.dynObjects, this.data, this.room)) {
+        if (this.collision.isSpanSolid(this.x + 8, this.x + 17, nextY - 19, this.dynObjects, this.data, this.room)) {
           this.vy = 0;
           break;
         }
         this.y = nextY;
-        // Room TOP transition (Amiga $042D8: y < $42 = 66 -> room + $20, y += $76 = 118)
         if (this.y < 66) {
           const target = (this.room + 0x20) & 0xff;
           if (this.data.rooms[String(target)]) {
-            this.enterRoom(target, this.x, this.y + 118);
+            this.enterRoom(target, this.x, Math.min(176, this.y + 114));
             return;
           } else {
             this.y = 66;
@@ -772,10 +825,9 @@ export class DizzyEngine {
           }
         }
       } else {
-        // Falling — check feet collision at y
         const nextY = this.y + stepY;
         if (this.collision.isSpanSolid(this.x + 6, this.x + 19, nextY, this.dynObjects, this.data, this.room)) {
-          if (!wasOnGround && this.vy > 48) {
+          if (!wasOnGround && this.vy > 85) {
             this.squashX = 1.2;
             this.squashY = 0.82;
             this.spawnBurst(this.x + 12, this.y, '#e8dfc5', 4, 'dust');
@@ -785,11 +837,10 @@ export class DizzyEngine {
           break;
         }
         this.y = nextY;
-        // Room BOTTOM transition (Amiga $042EE: y >= $b6 = 182 -> room - $20, y -= $72 = 114)
         if (this.y >= 182) {
           const target = (this.room - 0x20) & 0xff;
           if (this.data.rooms[String(target)]) {
-            this.enterRoom(target, this.x, this.y - 114);
+            this.enterRoom(target, this.x, Math.max(70, this.y - 114));
             return;
           } else {
             this.y = 181;
@@ -801,9 +852,24 @@ export class DizzyEngine {
       }
     }
 
-    // Follow downward slopes gently when walking on ground (prevents micro-hopping down beaches!)
+    // Directional Top / Bottom transition check (supports riding elevators while preventing vertical room ping-pong!)
+    if (this.y < 66 && this.vy <= 0) {
+      const target = (this.room + 0x20) & 0xff;
+      if (this.data.rooms[String(target)]) {
+        this.enterRoom(target, this.x, Math.min(176, this.y + 114));
+        return;
+      }
+    } else if (this.y >= 182 && this.vy >= 0) {
+      const target = (this.room - 0x20) & 0xff;
+      if (this.data.rooms[String(target)]) {
+        this.enterRoom(target, this.x, Math.max(70, this.y - 114));
+        return;
+      }
+    }
+
+    // Follow downward slopes smoothly when walking on ground
     if (!this.onGround && wasOnGround && this.vy >= 0) {
-      for (let d = 1; d <= 5; d++) {
+      for (let d = 1; d <= 6; d++) {
         if (this.collision.isSpanSolid(this.x + 6, this.x + 19, this.y + d, this.dynObjects, this.data, this.room)) {
           this.y += d;
           this.vy = 0;
@@ -819,13 +885,13 @@ export class DizzyEngine {
       if (Math.abs(this.vx) > 4) {
         this.animState = this.vx < 0 ? 1 : 2;
         this.stepSoundAccum += FIXED_DT;
-        if (this.stepSoundAccum >= 0.28) {
+        if (this.stepSoundAccum >= 0.2) {
           this.stepSoundAccum = 0;
           this.emitSound(this.room === 0x0d ? 'step_belly' : 'step');
         }
       } else {
         this.animState = 0;
-        this.stepSoundAccum = 0.2;
+        this.stepSoundAccum = 0.14;
       }
     } else if (canSwim) {
       this.animState = this.vx < -2 ? 8 : this.vx > 2 ? 9 : this.animState === 8 ? 8 : 9;
@@ -835,9 +901,9 @@ export class DizzyEngine {
       }
     }
 
-    // Advance 8-frame Dizzy animation cycle smoothly (~12.5fps matching Amiga roll rhythm!)
+    // Advance 8-frame Dizzy animation cycle crisply (~21fps somersault roll matching 25Hz Amiga tempo!)
     this.animTimer += FIXED_DT;
-    const frameDur = this.animState === 0 ? 0.22 : 0.075;
+    const frameDur = this.animState === 0 ? 0.18 : 0.048;
     if (this.animTimer >= frameDur) {
       this.animTimer -= frameDur;
       this.animFrame = (this.animFrame + 1) & 7;
@@ -917,8 +983,8 @@ export class DizzyEngine {
       if (this.mode === 'classic') {
         this.triggerHazardHit(forbiddenWater ? 'Swept away off the Pier!' : 'Drowned without a Snorkel!');
       } else {
-        // Modern Mode: 3.2 second oxygen grace meter (or 1.2s in forbidden pier riptide)
-        const drainRate = forbiddenWater ? 0.85 : 0.31;
+        // Modern Mode: generous 4.5s oxygen grace meter in shallows (or 1.2s in forbidden pier riptide)
+        const drainRate = forbiddenWater ? 0.85 : 0.22;
         this.oxygen = Math.max(0, this.oxygen - FIXED_DT * drainRate);
         if (this.oxygen <= 0) {
           this.triggerHazardHit(forbiddenWater ? 'Swept out by the Pier Riptide!' : 'Ran out of air! Bring a Snorkel');
@@ -1005,13 +1071,8 @@ export class DizzyEngine {
    * Indiana Jones rolling boulder, Hookjaw's ghost, torches, boats) faithfully matching Amiga $0677E-$06D6C!
    */
   private updateDynamicObjects(): void {
-    // Amiga dynamic update cadence runs at 25Hz (every 2 VBLs)
-    this.dynTickAccum += FIXED_DT;
-    if (this.dynTickAccum < 0.04) return;
-    this.dynTickAccum -= 0.04;
-
-    // Advance speed divider counters (Amiga $0691E: div0=every tick, div1=every 2, div2=every 4, div3=every 6)
-    const mods = [1, 2, 4, 6];
+    // Authentic 50Hz PAL Amiga divider table ($06922: div0=25Hz, div1=12.5Hz, div2=8.33Hz, div3=6.25Hz)
+    const mods = [2, 4, 6, 8];
     for (let k = 0; k < 4; k++) {
       this.dynDivCounters[k] = (this.dynDivCounters[k] + 1) % mods[k];
     }
@@ -1021,14 +1082,13 @@ export class DizzyEngine {
       if (!o.active || o.room !== this.room) continue;
       const def = this.data.dynamicObjects[i];
 
-      // Special: Indiana Jones Rolling Boulder (index 49, room $37, Amiga $06944-$06A3C)
+      // Special: Indiana Jones Rolling Boulder (index 49, room $37, runs at 25Hz -> 80px/s, fair vs Dizzy 118px/s!)
       if (i === 49) {
-        if (this.boulderTriggered) {
+        if (this.boulderTriggered && this.dynDivCounters[0] === 0) {
           if (this.boulderCountdown > 0) {
             this.boulderCountdown--;
           } else if (this.boulderCountdown === 0) {
             if (this.boulderX >= 0xb0 - 0x100) {
-              // Rolls down the temple ramp!
               this.boulderX -= 3.2;
               this.boulderY += 0.8;
               this.screenShake = Math.max(this.screenShake, 2.5);
@@ -1287,6 +1347,76 @@ export class DizzyEngine {
   }
 
   /**
+   * Modern 2026 QoL: walking or swimming over any VISIBLE Gold Coin collects it immediately!
+   * (Hidden coins still require pressing Action to uncover; Classic 1989 mode still requires Action.)
+   */
+  private autoCollectVisibleCoins(): void {
+    if (this.mode !== 'modern' || this.phase !== 'playing' || this.dyingTimer > 0) return;
+    const dz = this.getDizzyHitbox();
+    for (const it of this.items) {
+      if (it.room !== this.room || it.hidden || it.type !== ITEM.COIN) continue;
+      if (it.index === this.justRevealedIdx && this.justRevealedTimer > 0) continue;
+      const meta = this.data.maskMeta[it.spriteId];
+      const sw = meta ? meta[0] : 18;
+      const sh = meta ? meta[1] : 16;
+      if (this.boxesOverlap(dz.x1 - 3, dz.y1 - 3, dz.x2 + 3, dz.y2 + 3, it.x, it.y, it.x + sw, it.y + sh)) {
+        it.room = 0xff;
+        this.coins++;
+        this.score += 500;
+        this.emitSound('coin');
+        this.spawnBurst(it.x + 10, it.y + 8, '#ffd700', 18, 'sparkle');
+        this.showNotice(`Gold Coin collected! (${this.coins}/30)`, '#ffd700');
+        this.persistSave();
+      }
+    }
+  }
+
+  /**
+   * Continuously keeps Modern checkpoint pinned to safe solid ground (never mid-air over hazards!).
+   */
+  private updateSafeGroundCheckpoint(): void {
+    if (this.mode !== 'modern' || this.phase !== 'playing' || !this.onGround) return;
+    if (this.isUnderwater() && !this.hasSnorkel()) return;
+    if (this.room === 0x59 || (this.room === 0x58 && this.x > 110)) return;
+    for (let i = 0; i < this.dynObjects.length; i++) {
+      const o = this.dynObjects[i];
+      if (!o.active || o.room !== this.room) continue;
+      const def = this.data.dynamicObjects[i];
+      if (!def.lethal) continue;
+      if (Math.hypot(this.x + 12 - o.x, this.y - 10 - o.y) < 38) return;
+    }
+    this.saveCheckpoint();
+  }
+
+  /**
+   * Finds a matching carried item slot if Dizzy is standing inside an active puzzle/shop/boat trigger (Modern QoL).
+   */
+  private findContextUsableSlot(): number {
+    const puzzlePairs: [number, number[]][] = [
+      [0, [ITEM.EMPTY_CHEST]],
+      [3, [ITEM.AXE]],
+      [4, [ITEM.DYNAMITE]],
+      [5, [ITEM.REMOTE_DETONATOR]],
+      [6, [ITEM.HEAVY_WEIGHT]],
+      [7, [ITEM.SALTWATER_CROWBAR]],
+      [8, [ITEM.BAG_OF_GOLD, ITEM.HOOKJAWS_TREASURE, ITEM.GOLD_EGG, ITEM.VINTAGE_BRANDY]],
+      [9, [ITEM.DEHYDRATED_BOAT, ITEM.OUTBOARD_MOTOR, ITEM.PETROL, ITEM.IGNITION_KEY]],
+      [11, [ITEM.SPADE]],
+      [14, [ITEM.BRASS_KEY]],
+      [15, [ITEM.MAGIC_STONE]],
+    ];
+    for (const [trIdx, itemTypes] of puzzlePairs) {
+      if (!this.triggersActive[trIdx] || this.data.triggers[trIdx].room !== this.room) continue;
+      if (!this.isDizzyInTrigger(trIdx)) continue;
+      for (let s = 0; s < 3; s++) {
+        const idx = this.inventory[s];
+        if (idx !== null && itemTypes.includes(this.items[idx].type)) return s;
+      }
+    }
+    return -1;
+  }
+
+  /**
    * Item Pickup, Hidden Coin Reveal & Smart Drop (Amiga $053CC-$056FA + Modern QoL!).
    */
   private handleItemPickupOrDrop(input: InputState): void {
@@ -1320,6 +1450,8 @@ export class DizzyEngine {
         // Hidden coin behind scenery? First press reveals it (Amiga $05532)!
         if (bestItem.hidden) {
           bestItem.hidden = false;
+          this.justRevealedIdx = bestItem.index;
+          this.justRevealedTimer = 0.45;
           this.emitSound('reveal');
           this.spawnBurst(bestItem.x + 10, bestItem.y + 8, '#ffe066', 14, 'sparkle');
           this.showNotice('Secret Gold Coin uncovered!', '#ffe066');
@@ -1343,6 +1475,15 @@ export class DizzyEngine {
         return;
       }
 
+      // Modern QoL: if standing inside a puzzle/shop/boat zone carrying the matching item, Action uses it directly!
+      if (this.mode === 'modern') {
+        const ctxSlot = this.findContextUsableSlot();
+        if (ctxSlot !== -1) {
+          this.dropItemFromInventory(ctxSlot);
+          return;
+        }
+      }
+
       // If pressing Action in Classic mode (single fire button) with nothing nearby -> drop oldest item!
       if (this.mode === 'classic') {
         this.dropItemFromInventory(0);
@@ -1350,9 +1491,10 @@ export class DizzyEngine {
       return;
     }
 
-    // 2. Explicit Drop/Use button (Modern Mode: drops selectedSlot, or first non-empty slot!)
+    // 2. Explicit Drop/Use button (Modern Mode: prefers context-matching item if standing in puzzle zone!)
     if (dropPressed) {
-      let slot = this.selectedSlot;
+      let slot = this.mode === 'modern' ? this.findContextUsableSlot() : -1;
+      if (slot === -1) slot = this.selectedSlot;
       if (this.inventory[slot] === null) {
         const firstFilled = this.inventory.findIndex((s) => s !== null);
         if (firstFilled === -1) {
@@ -1465,8 +1607,20 @@ export class DizzyEngine {
   private placeItemAtDizzy(item: RuntimeItem): void {
     item.room = this.room;
     item.hidden = false;
+    const meta = this.data.maskMeta[item.spriteId];
+    const sw = meta ? meta[0] : 18;
+    const sh = meta ? meta[1] : 16;
     item.x = Math.max(8, Math.min(294, Math.round(this.x + 3)));
-    item.y = Math.max(PLAY_TOP + 2, Math.min(PLAY_BOTTOM - 16, Math.round(this.y - 15)));
+    let dropY = Math.max(PLAY_TOP + 2, Math.min(PLAY_BOTTOM - sh, Math.round(this.y - sh + 1)));
+
+    // If dropped mid-jump (and not directly inside an active puzzle zone), settle gently onto floor below!
+    if (!this.onGround && !this.isUnderwater() && this.findContextUsableSlot() === -1) {
+      const floorY = this.collision.findFloorBelow(item.x, sw, this.y, 48, this.dynObjects, this.data, this.room);
+      if (floorY !== null) {
+        dropY = Math.max(PLAY_TOP + 2, Math.min(PLAY_BOTTOM - sh, floorY - sh + 1));
+      }
+    }
+    item.y = dropY;
   }
 
   private giveItemToDizzy(itemIndex: number): void {
@@ -1491,13 +1645,13 @@ export class DizzyEngine {
    */
   private isItemInTrigger(itemType: number, trIndex: number): RuntimeItem | null {
     const tr = this.data.triggers[trIndex];
+    const pad = this.mode === 'modern' ? 10 : 6;
     for (const it of this.items) {
       if (it.type !== itemType || it.room !== this.room) continue;
       const meta = this.data.maskMeta[it.spriteId];
       const sw = meta ? meta[0] : 18;
       const sh = meta ? meta[1] : 16;
-      // Generous modern-friendly overlap with exact Amiga trigger bounds
-      if (this.boxesOverlap(it.x, it.y, it.x + sw, it.y + sh, tr.x1 - 6, tr.y1 - 6, tr.x2 + 6, tr.y2 + 6)) {
+      if (this.boxesOverlap(it.x, it.y, it.x + sw, it.y + sh, tr.x1 - pad, tr.y1 - pad, tr.x2 + pad, tr.y2 + pad)) {
         return it;
       }
     }
@@ -1506,8 +1660,9 @@ export class DizzyEngine {
 
   private isDizzyInTrigger(trIndex: number): boolean {
     const tr = this.data.triggers[trIndex];
+    const pad = this.mode === 'modern' ? 6 : 0;
     const dz = this.getDizzyHitbox();
-    return this.boxesOverlap(dz.x1, dz.y1, dz.x2, dz.y2, tr.x1, tr.y1, tr.x2, tr.y2);
+    return this.boxesOverlap(dz.x1, dz.y1, dz.x2, dz.y2, tr.x1 - pad, tr.y1 - pad, tr.x2 + pad, tr.y2 + pad);
   }
 
   /**
@@ -1527,6 +1682,15 @@ export class DizzyEngine {
             it.room = 0xff;
             this.triggersActive[i] = false;
             this.dynObjects[1].active = true;
+            // Smoothly pop Dizzy right onto top of the stepping chest if standing in its footprint (prevents ever embedding!)
+            if (this.x + 19 >= 80 && this.x + 6 <= 100 && this.y > 94) {
+              this.y = 94;
+              this.prevY = 94;
+              this.x = Math.max(this.x, 78);
+              this.prevX = this.x;
+              this.vy = 0;
+              this.onGround = true;
+            }
             this.emitSound('puzzle');
             this.spawnBurst(88, 102, '#ffe066', 18, 'sparkle');
             this.showNotice('Placed Chest as a stepping block!', '#ffe066');
@@ -1631,18 +1795,6 @@ export class DizzyEngine {
         }
         case 8: {
           // $013BE (Room $56): THE ISLAND SHOPKEEPER!
-          // Greet when walking up to shopkeeper
-          if (this.isDizzyInTrigger(i) && !this.shopGreetedInRoom && Math.abs(this.vx) < 10 && this.onGround) {
-            const hasBoatItem =
-              this.hasItemType(ITEM.DEHYDRATED_BOAT) ||
-              this.hasItemType(ITEM.OUTBOARD_MOTOR) ||
-              this.hasItemType(ITEM.PETROL) ||
-              this.hasItemType(ITEM.IGNITION_KEY);
-            if (!hasBoatItem) {
-              this.shopGreetedInRoom = true;
-              this.openMessage(Math.min(6, 2 + this.shopTradeCount));
-            }
-          }
           // Accept any of the 4 treasures (BAG_OF_GOLD, HOOKJAWS_TREASURE, GOLD_EGG, VINTAGE_BRANDY)
           const treasures = [ITEM.BAG_OF_GOLD, ITEM.HOOKJAWS_TREASURE, ITEM.GOLD_EGG, ITEM.VINTAGE_BRANDY];
           for (const tType of treasures) {
@@ -1652,12 +1804,31 @@ export class DizzyEngine {
               const rewardItemIndex = 6 + this.shopTradeCount; // #6 Boat, #7 Motor, #8 Petrol, #9 Ignition Key!
               const tradeMsgId = 8 + this.shopTradeCount; // messages 8, 9, 10, 11
               this.shopTradeCount++;
-              this.shopGreetedInRoom = false;
+              this.shopGreetedInRoom = true;
               this.giveItemToDizzy(rewardItemIndex);
               this.emitSound('puzzle');
               this.spawnBurst(140, 145, '#ffd700', 24, 'sparkle');
               this.openMessage(tradeMsgId);
-              break;
+              return;
+            }
+          }
+          // Greet when walking up to shopkeeper (skip greeting if player is holding a treasure ready to trade!)
+          const holdingTreasure = treasures.some((t) => this.hasItemType(t));
+          if (
+            this.isDizzyInTrigger(i) &&
+            !this.shopGreetedInRoom &&
+            !holdingTreasure &&
+            Math.abs(this.vx) < 10 &&
+            this.onGround
+          ) {
+            const hasBoatItem =
+              this.hasItemType(ITEM.DEHYDRATED_BOAT) ||
+              this.hasItemType(ITEM.OUTBOARD_MOTOR) ||
+              this.hasItemType(ITEM.PETROL) ||
+              this.hasItemType(ITEM.IGNITION_KEY);
+            if (!hasBoatItem) {
+              this.shopGreetedInRoom = true;
+              this.openMessage(Math.min(6, 2 + this.shopTradeCount));
             }
           }
           break;
@@ -1869,15 +2040,15 @@ export class DizzyEngine {
     // Modern subtle puzzle hint when holding the right item right inside a puzzle zone!
     if (this.mode === 'modern') {
       const hintMap: [number, number, string][] = [
-        [0, ITEM.EMPTY_CHEST, 'Drop Empty Chest here to build a step'],
-        [3, ITEM.AXE, 'Drop Axe here to chop the bridge'],
-        [4, ITEM.DYNAMITE, 'Drop Dynamite by the mine rocks'],
-        [5, ITEM.REMOTE_DETONATOR, 'Drop Remote Detonator to blast!'],
-        [6, ITEM.HEAVY_WEIGHT, 'Drop 10T Weight on the pulley hook'],
-        [7, ITEM.SALTWATER_CROWBAR, 'Drop Crowbar to pry open the reef rock'],
-        [11, ITEM.SPADE, 'Drop Spade here to dig a tunnel'],
-        [14, ITEM.BRASS_KEY, 'Drop Brass Key to unlock the trapdoor'],
-        [15, ITEM.MAGIC_STONE, 'Drop Magic Stone at the altar to teleport'],
+        [0, ITEM.EMPTY_CHEST, 'Press E or Q — Place Empty Chest here'],
+        [3, ITEM.AXE, 'Press E or Q — Chop bridge with Axe'],
+        [4, ITEM.DYNAMITE, 'Press E or Q — Plant Dynamite here'],
+        [5, ITEM.REMOTE_DETONATOR, 'Press E or Q — Detonate Dynamite!'],
+        [6, ITEM.HEAVY_WEIGHT, 'Press E or Q — Hang 10T Weight on hook'],
+        [7, ITEM.SALTWATER_CROWBAR, 'Press E or Q — Pry reef rock with Crowbar'],
+        [11, ITEM.SPADE, 'Press E or Q — Dig Smugglers’ tunnel'],
+        [14, ITEM.BRASS_KEY, 'Press E or Q — Unlock Trapdoor'],
+        [15, ITEM.MAGIC_STONE, 'Press E or Q — Activate Magic Stone'],
       ];
       for (const [trIdx, itemType, hint] of hintMap) {
         if (this.triggersActive[trIdx] && this.data.triggers[trIdx].room === this.room && this.hasItemType(itemType)) {
@@ -1896,7 +2067,7 @@ export class DizzyEngine {
           this.hasItemType(ITEM.GOLD_EGG) ||
           this.hasItemType(ITEM.VINTAGE_BRANDY))
       ) {
-        this.nearbyPrompt = { kind: 'shop', label: 'Drop Treasure to trade with Shopkeeper', x: 140, y: 126 };
+        this.nearbyPrompt = { kind: 'shop', label: 'Press E or Q — Trade Treasure with Shopkeeper', x: 140, y: 126 };
       } else if (
         this.room === 0x58 &&
         this.isDizzyInTrigger(9) &&
@@ -1905,7 +2076,7 @@ export class DizzyEngine {
           this.hasItemType(ITEM.PETROL) ||
           this.hasItemType(ITEM.IGNITION_KEY))
       ) {
-        this.nearbyPrompt = { kind: 'boat', label: 'Drop Boat Part at the Pier', x: this.x + 12, y: this.y - 26 };
+        this.nearbyPrompt = { kind: 'boat', label: 'Press E or Q — Place Boat Part at Pier', x: this.x + 12, y: this.y - 26 };
       }
     }
   }

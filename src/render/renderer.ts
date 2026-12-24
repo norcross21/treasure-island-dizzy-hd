@@ -26,6 +26,8 @@ export class GameRenderer {
 
   private _hdRects?: Record<string, [number, number, number, number]>;
   private _amigaRects?: Record<string, [number, number, number, number]>;
+  private lastPrewarmRoom = -1;
+  private prewarmCountdown = 0;
 
   constructor(
     amigaImg: HTMLImageElement,
@@ -138,6 +140,18 @@ export class GameRenderer {
 
     // 3. Cached Hand-Painted Terrain + Animated Gently Swaying Palm Trees!
     const cached = room ? this.terrainCache.getRoom(room) : null;
+    if (room) {
+      if (this.lastPrewarmRoom !== room.id) {
+        this.lastPrewarmRoom = room.id;
+        this.prewarmCountdown = 12; // wait 12 frames after entering before pre-warming 1 neighbor
+      } else if (this.prewarmCountdown > 0) {
+        this.prewarmCountdown--;
+        if (this.prewarmCountdown === 0) {
+          this.terrainCache.prewarmNeighbors(room.id);
+          this.prewarmCountdown = 20; // warm remaining neighbors gradually!
+        }
+      }
+    }
     if (cached) {
       // Swaying hand-painted coconut palm trees behind sand & rocks (aspect-ratio preserved!)
       for (let i = 0; i < cached.palms.length; i++) {

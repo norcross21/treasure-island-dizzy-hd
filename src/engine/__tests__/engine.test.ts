@@ -348,4 +348,200 @@ describe('Treasure Island Dizzy — Core 68000 Physics & World Integrity', () =>
     expect(restored.score).toBe(14500);
     expect(restored.room).toBe(engine.room);
   });
+
+  it('delivers snappy 25Hz Amiga walk/jump cadence (<0.78s jump) and lets Dizzy cleanly outrun the Temple Boulder ($37 -> $36)', () => {
+    const engine = makePlayingEngine('modern');
+    // Measure exact jump arc round-trip duration from Castaway Beach
+    const startY = engine.y;
+    let apexY = startY;
+    stepMany(engine, { jump: true }, 1);
+    let ticks = 1;
+    while (!engine.onGround && ticks < 80) {
+      engine.step(IDLE);
+      apexY = Math.min(apexY, engine.y);
+      ticks++;
+    }
+    const jumpSec = ticks / 50;
+    const apexPx = startY - apexY;
+    expect(apexPx).toBeGreaterThanOrEqual(31);
+    expect(apexPx).toBeLessThanOrEqual(39);
+    expect(jumpSec).toBeLessThan(0.78); // crisp snappy jump, zero moon-gravity float!
+
+    // Grab Solid Gold Egg in Temple ($37) and sprint left into $36 without being crushed by the Rolling Boulder!
+    engine.enterRoom(0x37, 264, 102);
+    stepMany(engine, { action: true }, 1);
+    expect(engine.hasItemType(ITEM.GOLD_EGG)).toBe(true);
+    expect(engine.boulderTriggered).toBe(true);
+    stepMany(engine, { left: true }, 130);
+    expect(engine.room).toBe(0x36);
+    expect(engine.hearts).toBe(3);
+  });
+
+  it('smoothly navigates all 4 stepped room-edge boundaries ($2E->$2F, $68->$69, $A4->$A5, $A6->$A7) without floor snagging', () => {
+    const engine = makePlayingEngine('modern');
+    engine.items[20].room = 0xff; // snorkel for underwater $2E->$2F
+    engine.inventory = [20, null, null];
+
+    const crossings: [number, number, number, number][] = [
+      [0x2e, 265, 178, 0x2f],
+      [0x68, 265, 85, 0x69],
+      [0xa4, 265, 165, 0xa5],
+      [0xa6, 265, 136, 0xa7],
+    ];
+    for (const [fromRoom, sx, sy, toRoom] of crossings) {
+      engine.enterRoom(fromRoom, sx, sy);
+      stepMany(engine, { right: true }, 25);
+      expect(engine.room).toBe(toRoom);
+      // Verify Dizzy keeps moving smoothly right inside the destination room (not stuck in floor/wall!)
+      const xAfterEnter = engine.x;
+      stepMany(engine, { right: true }, 15);
+      expect(engine.x).toBeGreaterThan(xAfterEnter + 10);
+    }
+  });
+
+  it('carries Dizzy across $58 -> $59 on the launched Motorboat even while standing still (hands-free platform ride)', () => {
+    const engine = makePlayingEngine('modern');
+    // Assemble all 4 boat parts at Escape Pier ($58)
+    for (const partIdx of [6, 7, 8, 9]) {
+      engine.items[partIdx].room = 0xff;
+      engine.inventory = [partIdx, null, null];
+      engine.selectedSlot = 0;
+      engine.enterRoom(0x58, 195, 144);
+      stepMany(engine, { drop: true }, 1);
+      stepMany(engine, {}, 2);
+    }
+    // Stand on top of moving boat #35 (starts at x=210, y=149, moves right to 275) with ZERO input!
+    engine.x = 240;
+    engine.y = 148;
+    engine.onGround = true;
+    stepMany(engine, {}, 400);
+    expect(engine.room).toBe(0x59);
+  });
+
+  it('supports Modern auto-coin pickup, E-key context puzzle use (from any slot), floor-snapping drops, and cliff wall integrity', () => {
+    const engine = makePlayingEngine('modern');
+    // 1. Auto-collect visible coin #30 on Castaway Beach just by walking over it (NO action press!)
+    engine.x = 242;
+    engine.y = 158;
+    stepMany(engine, { right: true }, 6);
+    expect(engine.coins).toBe(1);
+
+    // 2. Context-use with E / ACT even when Empty Chest is in slot #2 while slot #0 is selected!
+    engine.items[4].room = 0xff; // Empty Chest (index 4)
+    engine.items[0].room = 0xff; // Axe in slot 0
+    engine.inventory = [0, null, 4];
+    engine.selectedSlot = 0;
+    engine.enterRoom(0x4c, 80, 110);
+    stepMany(engine, {}, 3);
+    stepMany(engine, { action: true }, 1); // Press E (not Q!), with wrong slot selected -> still places chest!
+    stepMany(engine, {}, 2);
+    expect(engine.dynObjects[1].active).toBe(true);
+    expect(engine.hasItemType(ITEM.EMPTY_CHEST)).toBe(false);
+    expect(engine.hasItemType(ITEM.AXE)).toBe(true);
+
+    // 3. Climbing the $4C cliff USING the placed stepping chest launches cleanly up into $6C High Cliff Overlook!
+    engine.x = 80;
+    engine.y = 94; // standing on chest
+    engine.onGround = true;
+    stepMany(engine, { left: true, jump: true }, 1);
+    stepMany(engine, { left: true }, 24);
+    expect(engine.room).toBe(0x6c); // smoothly reached High Cliff Overlook ($6C)!
+    expect(engine.y).toBeLessThanOrEqual(176); // landed on top of the cliff!
+
+    // 4. Mid-air dropped item settles gently onto the floor beneath Dizzy (never stranded floating!)
+    engine.enterRoom(0x4d, 150, 95); // 30px above sand (floor ~126)
+    engine.onGround = false;
+    stepMany(engine, { drop: true }, 1);
+    const axe = engine.items[0];
+    expect(axe.room).toBe(0x4d);
+    expect(axe.y).toBeGreaterThan(105); // snapped down near beach sand!
+  });
+
+  it('stress-tests all 61 playable rooms & dynamic objects (zero NaN/exceptions) and verifies barriers cannot be bypassed', () => {
+    const engine = makePlayingEngine('modern');
+    engine.cheats.godWarp = true; // survive hazards while fuzzing every room
+
+    // 1. Barrier integrity: without the stepping chest, Dizzy CANNOT walk or jump over the $4C cliff!
+    engine.enterRoom(0x4c, 92, 110);
+    stepMany(engine, {}, 4);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      stepMany(engine, { left: true, jump: true }, 1);
+      stepMany(engine, { left: true }, 35);
+    }
+    expect(engine.y).toBeGreaterThan(85); // blocked by the 41px cliff until chest is placed!
+
+    // 2. Barrier integrity: without Dynamite+Detonator, Mine boulder wall #54 in $62 blocks walking west!
+    engine.enterRoom(0x62, 152, 168);
+    stepMany(engine, { left: true }, 60);
+    expect(engine.room).toBe(0x62);
+    expect(engine.x).toBeGreaterThanOrEqual(118);
+
+    // 3. Fuzz EVERY single playable room (61 rooms): move, jump, tick all dynamic objects — zero NaNs or throws!
+    const nonPlayable = new Set([0x08, 0x09, 0x0a, 0x27, 0x28]);
+    let testedRooms = 0;
+    for (const key of Object.keys(gameData.rooms)) {
+      const roomId = Number(key);
+      if (nonPlayable.has(roomId)) continue;
+      testedRooms++;
+      engine.enterRoom(roomId, 145, 110, false);
+      stepMany(engine, { right: true }, 15);
+      stepMany(engine, { left: true, jump: true }, 1);
+      stepMany(engine, { left: true }, 20);
+      if (engine.phase === 'message') engine.dismissMessage();
+      expect(Number.isFinite(engine.x)).toBe(true);
+      expect(Number.isFinite(engine.y)).toBe(true);
+      expect(Number.isFinite(engine.vx)).toBe(true);
+      expect(Number.isFinite(engine.vy)).toBe(true);
+      for (const o of engine.dynObjects) {
+        if (o.room === roomId && o.active) {
+          expect(Number.isFinite(o.x)).toBe(true);
+          expect(Number.isFinite(o.y)).toBe(true);
+        }
+      }
+    }
+    expect(testedRooms).toBe(61);
+  });
+
+  it('prevents vertical room ping-pong ($4C -> $6C) and eliminates chest wedging & beach water exit friction', () => {
+    const engine = makePlayingEngine('modern');
+    // 1. $4D shallow water coin grab -> walk left -> jump cleanly back onto dry beach with all 3 hearts intact!
+    stepMany(engine, { right: true }, 50);
+    expect(engine.coins).toBe(1);
+    stepMany(engine, { left: true }, 30);
+    stepMany(engine, { left: true, jump: true }, 1);
+    stepMany(engine, { left: true }, 30);
+    expect(engine.x).toBeLessThan(185);
+    expect(engine.isUnderwater()).toBe(false);
+    expect(engine.hearts).toBe(3);
+
+    // 2. $4C flush-at-cliff E-key chest placement pops Dizzy cleanly onto chest, walks off right OR climbs cleanly into $6C without ping-pong!
+    engine.items[4].room = 0xff;
+    engine.inventory = [4, null, null];
+    engine.enterRoom(0x4c, 270, 125);
+    stepMany(engine, { left: true }, 110); // flush against cliff
+    stepMany(engine, { action: true }, 1); // smart context-use E
+    stepMany(engine, {}, 2);
+    expect(engine.dynObjects[1].active).toBe(true);
+    expect(engine.y).toBeLessThanOrEqual(95); // cleanly popped onto top of chest!
+
+    // Verify Dizzy can freely walk RIGHT off the chest!
+    const chestX = engine.x;
+    stepMany(engine, { right: true }, 8);
+    expect(engine.x).toBeGreaterThan(chestX + 10);
+
+    // Walk back onto chest and jump UP-LEFT into $6C High Cliff Overlook — MUST NOT ping-pong back to $4C!
+    engine.x = 78;
+    engine.y = 94;
+    engine.onGround = true;
+    stepMany(engine, { left: true, jump: true }, 1);
+    let entered6C = false;
+    let pingPongedBack = false;
+    for (let i = 0; i < 45; i++) {
+      engine.step({ ...IDLE, left: true });
+      if (engine.room === 0x6c) entered6C = true;
+      else if (entered6C && engine.room === 0x4c && engine.vy < 0) pingPongedBack = true;
+    }
+    expect(entered6C).toBe(true);
+    expect(pingPongedBack).toBe(false);
+  });
 });

@@ -382,8 +382,6 @@ async function boot(): Promise<void> {
         keys.has('KeyQ') ||
         keys.has('KeyX') ||
         keys.has('KeyC') ||
-        keys.has('ArrowDown') ||
-        keys.has('KeyS') ||
         touchInput.drop ||
         gpDrop,
       up: keys.has('ArrowUp') || keys.has('KeyW'),
@@ -735,7 +733,10 @@ async function boot(): Promise<void> {
       }
       if (e.code === 'Escape' || (e.code === 'KeyP' && !wasEggonas)) {
         if (showMapModal) closeMap();
-        else if (engine.phase === 'playing' || engine.phase === 'paused') openPause();
+        else if (engine.phase === 'message') {
+          engine.dismissMessage();
+          syncOverlays();
+        } else if (engine.phase === 'playing' || engine.phase === 'paused') openPause();
         return;
       }
       if (e.code === 'KeyM' && (engine.phase === 'playing' || showMapModal)) {
@@ -774,13 +775,7 @@ async function boot(): Promise<void> {
       ) {
         latched.action = true;
       }
-      if (
-        e.code === 'KeyQ' ||
-        e.code === 'KeyX' ||
-        e.code === 'KeyC' ||
-        e.code === 'ArrowDown' ||
-        e.code === 'KeyS'
-      ) {
+      if (e.code === 'KeyQ' || e.code === 'KeyX' || e.code === 'KeyC') {
         latched.drop = true;
       }
     }
