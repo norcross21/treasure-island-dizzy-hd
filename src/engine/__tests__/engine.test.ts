@@ -544,4 +544,27 @@ describe('Treasure Island Dizzy — Core 68000 Physics & World Integrity', () =>
     expect(entered6C).toBe(true);
     expect(pingPongedBack).toBe(false);
   });
+
+  it('spawns floating arcade popups (+500 coin, +1000 discovery, SECRET!) and cleans them up over time', () => {
+    const engine = makePlayingEngine('modern');
+    // Coin #30 auto-collect spawns "+500"
+    engine.x = 242;
+    engine.y = 158;
+    stepMany(engine, { right: true }, 6);
+    expect(engine.floatingTexts.some((ft) => ft.text === '+500')).toBe(true);
+
+    // Entering new room spawns "+1000"
+    engine.enterRoom(0x4c, 260, 120);
+    expect(engine.floatingTexts.some((ft) => ft.text === '+1000')).toBe(true);
+
+    // Uncovering hidden coin #43 spawns "SECRET!"
+    engine.enterRoom(0x69, 226, 166);
+    stepMany(engine, { action: true }, 1);
+    expect(engine.floatingTexts.some((ft) => ft.text === 'SECRET!')).toBe(true);
+
+    // After 0.45s reveal beat, the uncovered secret coin auto-collects (+500) and all popups expire cleanly!
+    stepMany(engine, {}, 85);
+    expect(engine.coins).toBe(2);
+    expect(engine.floatingTexts.length).toBe(0);
+  });
 });

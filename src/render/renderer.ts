@@ -269,8 +269,33 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 11. Subtle Ambient Underwater & Cave Vignette
-    if (room && (room.biome === 'underwater' || room.biome === 'abyss')) {
+    // 10b. Floating Arcade Score & Discovery Popups (+500, +1000, SECRET!)
+    for (const ft of engine.floatingTexts) {
+      const t = Math.max(0, Math.min(1, ft.life / ft.maxLife));
+      const fx = ft.x * S;
+      const fy = ft.y * S;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, t * 1.6);
+      ctx.font = '700 24px Fredoka, Outfit, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#3b1906';
+      ctx.strokeText(ft.text, fx, fy);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, fx, fy);
+      ctx.restore();
+    }
+
+    // 11. Subtle Ambient Underwater & Cave Vignette (+ gentle Low-O2 warning pulse!)
+    if (engine.mode === 'modern' && engine.isUnderwater() && !engine.hasSnorkel() && engine.oxygen < 0.48 && engine.dyingTimer <= 0) {
+      const warnPulse = (0.48 - engine.oxygen) * 0.95 * (0.65 + Math.sin(time * 12) * 0.35);
+      const wg = ctx.createRadialGradient(CANVAS_W / 2, topY + playH / 2, 260, CANVAS_W / 2, topY + playH / 2, 740);
+      wg.addColorStop(0, 'rgba(239, 68, 68, 0)');
+      wg.addColorStop(1, `rgba(239, 68, 68, ${Math.min(0.48, warnPulse)})`);
+      ctx.fillStyle = wg;
+      ctx.fillRect(0, topY, CANVAS_W, playH);
+    } else if (room && (room.biome === 'underwater' || room.biome === 'abyss')) {
       const vg = ctx.createRadialGradient(CANVAS_W / 2, topY + playH / 2, 240, CANVAS_W / 2, topY + playH / 2, 760);
       vg.addColorStop(0, 'rgba(0, 40, 90, 0)');
       vg.addColorStop(1, 'rgba(2, 16, 48, 0.34)');
@@ -507,6 +532,38 @@ export class GameRenderer {
         ctx.translate(cx, cy);
         ctx.rotate(rot);
         ctx.drawImage(rImg, -rW / 2, -rH / 2, rW, rH);
+        ctx.restore();
+        continue;
+      }
+
+      // 11. Carved Mayan Sandstone Golden Egg Pedestal (animType 26, room $37)
+      if (def.animType === 26) {
+        const px = ox * S;
+        const py = oy * S;
+        const pw = 24 * S;
+        const ph = 24 * S;
+        ctx.save();
+        const g = ctx.createLinearGradient(px, py, px, py + ph);
+        g.addColorStop(0, '#b89a74');
+        g.addColorStop(0.5, '#8c704e');
+        g.addColorStop(1, '#5c462e');
+        ctx.fillStyle = g;
+        ctx.strokeStyle = '#2b1d12';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(px + 2, py + 2, pw - 4, ph - 4, 8);
+        ctx.fill();
+        ctx.stroke();
+        // Top carved gold-trimmed altar cap
+        ctx.fillStyle = '#d4b483';
+        ctx.beginPath();
+        ctx.roundRect(px - 4, py, pw + 8, 18, 6);
+        ctx.fill();
+        ctx.stroke();
+        // Gold Mayan relief trim
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(px + 14, py + 28, pw - 28, ph - 42);
         ctx.restore();
         continue;
       }

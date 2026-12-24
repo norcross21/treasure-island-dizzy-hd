@@ -161,6 +161,15 @@ export interface FxParticle {
   kind: 'sparkle' | 'splash' | 'dust' | 'ember' | 'confetti' | 'ring';
 }
 
+export interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 export interface InputState {
   left: boolean;
   right: boolean;

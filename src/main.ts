@@ -4,7 +4,7 @@ import { DizzyEngine, FIXED_DT, ITEM } from './engine/engine';
 import type { AudioStyle, GameData, GameMode, InputState, VisualStyle } from './engine/types';
 import { loadHdArtPack, type HdArtPack } from './render/hdAssets';
 import { CANVAS_H, CANVAS_W, GameRenderer } from './render/renderer';
-import { renderIslandMapCanvas } from './ui/mapModal';
+import { hitTestIslandMapRoom, renderIslandMapCanvas } from './ui/mapModal';
 
 const NON_PLAYABLE_ROOMS = new Set([0x08, 0x09, 0x0a, 0x27, 0x28]);
 
@@ -184,8 +184,8 @@ async function boot(): Promise<void> {
               <div class="controls-strip">
                 <kbd>←</kbd><kbd>→</kbd>/<kbd>A</kbd><kbd>D</kbd> Move &nbsp;•&nbsp;
                 <kbd>Space</kbd>/<kbd>↑</kbd> Jump/Swim &nbsp;•&nbsp;
-                <kbd>E</kbd>/<kbd>Enter</kbd> Act &nbsp;•&nbsp;
-                <kbd>Q</kbd>/<kbd>X</kbd> Drop &nbsp;•&nbsp;
+                <kbd>E</kbd> Act/Use &nbsp;•&nbsp;
+                <kbd>Q</kbd> Drop &nbsp;•&nbsp;
                 <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Slot &nbsp;•&nbsp;
                 <kbd>M</kbd> Map &nbsp;•&nbsp;
                 <kbd>Tab</kbd> 1989 Mode
@@ -226,6 +226,7 @@ async function boot(): Promise<void> {
             </div>
             <div class="btn-row">
               <button class="btn btn-secondary" id="btn-toggle-touch">Touch Controls: Auto</button>
+              <button class="btn btn-ghost" id="btn-toggle-music">Music: ON</button>
               <button class="btn btn-ghost" id="btn-pause-map">Island Map &amp; Hint</button>
             </div>
             <div class="btn-row">
@@ -251,10 +252,14 @@ async function boot(): Promise<void> {
             </div>
             <div class="controls-strip" style="text-align:left;">
               <span style="color:#fff;">● White</span> = Dizzy &nbsp;•&nbsp;
-              <span style="color:#fde047;">● Gold</span> = Coin here &nbsp;•&nbsp;
-              <span style="color:#67e8f9;">● Cyan</span> = Item here &nbsp;•&nbsp;
-              Current Location: <strong id="map-room-name" style="color:#fde047;"></strong>
+              <span style="color:#fde047;">● Gold</span> = Coin &nbsp;•&nbsp;
+              <span style="color:#67e8f9;">● Cyan</span> = Item &nbsp;•&nbsp;
+              <strong style="color:#fde047;">S/B/E/P</strong> = Store / Boat / Egg / Pogo
             </div>
+            <div class="map-inspect-bar" id="map-inspect-bar">
+              Hover or tap any explored room on the chart — Current: <strong id="map-room-name" style="color:#fde047;"></strong>
+            </div>
+            <div class="treasure-strip" id="map-treasure-strip"></div>
             <div id="map-dropped-items" class="controls-strip" style="text-align:left;color:#fde68a;"></div>
             <div class="btn-row" style="justify-content:flex-start;">
               <button class="btn btn-secondary" id="btn-ask-hint">🧭 Ask Pirate Compass for Next Hint</button>
@@ -405,6 +410,7 @@ async function boot(): Promise<void> {
     document.getElementById('btn-audio')!.textContent =
       audio.audioStyle === 'hd' ? '♪ HD' : audio.audioStyle === 'amiga' ? '♪ 89' : '♪ Off';
     document.getElementById('btn-toggle-touch')!.textContent = `Touch Controls: ${touchControlsEnabled ? 'ON' : 'OFF'}`;
+    document.getElementById('btn-toggle-music')!.textContent = `Music: ${audio.musicEnabled ? 'ON' : 'SFX Only'}`;
 
     const isAmiga = renderer.visualStyle === 'amiga';
     const isPlayingHd = !isAmiga && engine.phase !== 'title';
@@ -448,10 +454,13 @@ async function boot(): Promise<void> {
     syncSettingsLabels();
   }
 
+  let inspectedMapRoom: number | null = null;
+
   function openMap(): void {
     if (engine.phase !== 'playing' && engine.phase !== 'paused') return;
     showMapModal = true;
     showHintInMap = false;
+    inspectedMapRoom = engine.room;
     engine.phase = 'paused';
     document.getElementById('map-hint-box')!.classList.add('hidden');
     updateMapModalContents();
@@ -460,14 +469,46 @@ async function boot(): Promise<void> {
 
   function closeMap(): void {
     showMapModal = false;
+    inspectedMapRoom = null;
     if (engine.phase === 'paused') engine.phase = 'playing';
     syncOverlays();
   }
 
   function updateMapModalContents(): void {
     const mapCanvas = document.getElementById('map-canvas') as HTMLCanvasElement;
-    renderIslandMapCanvas(mapCanvas, engine);
-    document.getElementById('map-room-name')!.textContent = engine.getCurrentRoom()?.name ?? 'Unknown';
+    renderIslandMapCanvas(mapCanvas, engine, inspectedMapRoom);
+
+    const viewId = inspectedMapRoom ?? engine.room;
+    const viewRoom = gameData.rooms[String(viewId)];
+    const viewItems = engine.items.filter((it) => it.room === viewId && !it.hidden);
+    const coinsHere = viewItems.filter((it) => it.type === ITEM.COIN).length;
+    const keyHere = viewItems.filter((it) => it.type !== ITEM.COIN).map((it) => it.name);
+    const details: string[] = [];
+    if (coinsHere > 0) details.push(`${coinsHere} Gold Coin${coinsHere > 1 ? 's' : ''}`);
+    if (keyHere.length > 0) details.push(keyHere.join(', '));
+    const prefix = viewId === engine.room ? 'Current Location' : 'Chart Room';
+    const inspectBar = document.getElementById('map-inspect-bar')!;
+    inspectBar.innerHTML = `${prefix}: <strong id="map-room-name" style="color:#fde047;">${viewRoom?.name ?? 'Unknown'}</strong>${
+      details.length > 0 ? ` &nbsp;•&nbsp; <span style="color:#7dd3fc;">${details.join(' • ')}</span>` : ''
+    }`;
+
+    // 4-Treasure progress tracker
+    const treasureList: [number, string][] = [
+      [10, 'Bag of Gold'],
+      [11, "Hookjaw's Treasure"],
+      [12, 'Vintage Brandy'],
+      [13, 'Solid Gold Egg'],
+    ];
+    document.getElementById('map-treasure-strip')!.innerHTML = treasureList
+      .map(([idx, label]) => {
+        const it = engine.items[idx];
+        const carried = engine.inventory.includes(idx);
+        const traded = it.room === 0xff && !carried;
+        const cls = traded ? 'done' : carried ? 'carried' : '';
+        const badge = traded ? '✓ Traded' : carried ? '★ Carrying' : 'Hidden';
+        return `<div class="treasure-chip ${cls}"><span>${label}</span><small>${badge}</small></div>`;
+      })
+      .join('');
 
     const statsEl = document.getElementById('journal-stats')!;
     statsEl.innerHTML = `
@@ -672,6 +713,29 @@ async function boot(): Promise<void> {
     touchControlsEnabled = !touchControlsEnabled;
     syncSettingsLabels();
   });
+  document.getElementById('btn-toggle-music')!.addEventListener('click', () => {
+    audio.unlock();
+    audio.setMusicEnabled(!audio.musicEnabled);
+    syncSettingsLabels();
+  });
+
+  // Interactive hover & tap room inspector on Pirate Island Chart!
+  const mapCanvasEl = document.getElementById('map-canvas') as HTMLCanvasElement;
+  const handleMapPointer = (e: PointerEvent) => {
+    if (!showMapModal) return;
+    const hit = hitTestIslandMapRoom(mapCanvasEl, e.clientX, e.clientY, engine);
+    if (hit !== null && hit !== inspectedMapRoom) {
+      inspectedMapRoom = hit;
+      updateMapModalContents();
+    }
+  };
+  mapCanvasEl.addEventListener('pointermove', handleMapPointer);
+  mapCanvasEl.addEventListener('pointerdown', handleMapPointer);
+
+  // Suspend audio cleanly when tab is hidden or phone screen locks!
+  document.addEventListener('visibilitychange', () => {
+    audio.setSuspendedByVisibility(document.hidden);
+  });
   document.getElementById('btn-restart')!.addEventListener('click', () => {
     showMapModal = false;
     engine.startNewGame(selectedMode);
@@ -797,7 +861,50 @@ async function boot(): Promise<void> {
     latched.drop = false;
   });
 
-  // Ergonomic Multi-Touch Virtual Controls (with latched press guarantee!)
+  // Unified Multi-Touch Thumb-Slide D-Pad (slide thumb seamlessly Left <-> Right without lifting!)
+  const dpadEl = document.getElementById('touch-dpad')!;
+  const tLeftEl = document.getElementById('t-left')!;
+  const tRightEl = document.getElementById('t-right')!;
+  let dpadPointerId: number | null = null;
+
+  const updateDpadFromClientX = (clientX: number) => {
+    const rect = dpadEl.getBoundingClientRect();
+    const mid = rect.left + rect.width / 2;
+    const goLeft = clientX < mid;
+    touchInput.left = goLeft;
+    touchInput.right = !goLeft;
+    tLeftEl.classList.toggle('pressed', goLeft);
+    tRightEl.classList.toggle('pressed', !goLeft);
+  };
+
+  const clearDpad = () => {
+    dpadPointerId = null;
+    touchInput.left = false;
+    touchInput.right = false;
+    tLeftEl.classList.remove('pressed');
+    tRightEl.classList.remove('pressed');
+  };
+
+  dpadEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    audio.unlock();
+    dpadPointerId = e.pointerId;
+    dpadEl.setPointerCapture(e.pointerId);
+    updateDpadFromClientX(e.clientX);
+  });
+  dpadEl.addEventListener('pointermove', (e) => {
+    if (dpadPointerId !== e.pointerId) return;
+    e.preventDefault();
+    updateDpadFromClientX(e.clientX);
+  });
+  dpadEl.addEventListener('pointerup', (e) => {
+    if (dpadPointerId !== e.pointerId) return;
+    e.preventDefault();
+    clearDpad();
+  });
+  dpadEl.addEventListener('pointercancel', clearDpad);
+
+  // Ergonomic Action / Drop / Jump Touch Controls (with latched press guarantee!)
   const bindTouchBtn = (id: string, field: keyof InputState) => {
     const el = document.getElementById(id)!;
     const set = (v: boolean) => {
@@ -820,8 +927,6 @@ async function boot(): Promise<void> {
     el.addEventListener('pointercancel', () => set(false));
   };
 
-  bindTouchBtn('t-left', 'left');
-  bindTouchBtn('t-right', 'right');
   bindTouchBtn('t-jump', 'jump');
   bindTouchBtn('t-act', 'action');
   bindTouchBtn('t-drop', 'drop');
@@ -870,6 +975,11 @@ async function boot(): Promise<void> {
     while (engine.soundQueue.length > 0) {
       const ev = engine.soundQueue.shift()!;
       audio.playSfx(ev.type);
+      if (touchControlsEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        if (ev.type === 'coin' || ev.type === 'pickup') navigator.vibrate?.(10);
+        else if (ev.type === 'puzzle' || ev.type === 'explosion') navigator.vibrate?.([16, 24, 16]);
+        else if (ev.type === 'hurt' || ev.type === 'die') navigator.vibrate?.(45);
+      }
     }
 
     const alpha = accum / FIXED_DT;

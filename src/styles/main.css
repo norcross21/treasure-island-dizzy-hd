@@ -20,6 +20,10 @@
   -webkit-user-select: none;
 }
 
+.hidden {
+  display: none !important;
+}
+
 html,
 body,
 #app {
@@ -690,6 +694,7 @@ canvas#game-canvas {
 
 .map-canvas-wrap {
   width: 100%;
+  flex-shrink: 0;
   background: #0d1b2a;
   border: 2px solid rgba(240, 184, 72, 0.35);
   border-radius: 12px;
@@ -701,6 +706,68 @@ canvas#game-canvas {
   width: 100%;
   height: auto;
   display: block;
+  cursor: crosshair;
+}
+
+.map-inspect-bar {
+  font-size: clamp(11px, 1.15vw, 13.5px);
+  color: #fef3c7;
+  background: rgba(34, 16, 6, 0.72);
+  border: 1px solid rgba(240, 184, 72, 0.3);
+  border-radius: 10px;
+  padding: 7px 12px;
+}
+
+.treasure-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.treasure-chip {
+  background: rgba(30, 14, 5, 0.78);
+  border: 1px solid rgba(240, 184, 72, 0.24);
+  border-radius: 9px;
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: center;
+}
+
+.treasure-chip span {
+  font-size: clamp(9.5px, 0.95vw, 11.5px);
+  font-weight: 700;
+  color: #e7c998;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.treasure-chip small {
+  font-size: 9.5px;
+  color: rgba(231, 201, 152, 0.55);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.treasure-chip.carried {
+  border-color: #fde047;
+  background: rgba(161, 98, 7, 0.34);
+}
+
+.treasure-chip.carried small {
+  color: #fde047;
+}
+
+.treasure-chip.done {
+  border-color: #4ade80;
+  background: rgba(21, 128, 61, 0.32);
+}
+
+.treasure-chip.done span,
+.treasure-chip.done small {
+  color: #86efac;
 }
 
 .hint-box {
@@ -1051,7 +1118,8 @@ canvas#game-canvas {
     display: none;
   }
 
-  .journal-stats {
+  .journal-stats,
+  .treasure-strip {
     grid-template-columns: repeat(2, 1fr);
   }
 
@@ -1079,27 +1147,27 @@ canvas#game-canvas {
   }
 
   .t-dir {
-    width: 58px;
-    height: 58px;
-    font-size: 22px;
+    width: clamp(48px, 13.8vw, 58px);
+    height: clamp(48px, 13.8vw, 58px);
+    font-size: clamp(19px, 5.2vw, 22px);
   }
 
   .t-drop {
-    width: 50px;
-    height: 50px;
-    font-size: 10px;
+    width: clamp(42px, 12vw, 50px);
+    height: clamp(42px, 12vw, 50px);
+    font-size: 9.5px;
   }
 
   .t-act {
-    width: 54px;
-    height: 54px;
-    font-size: 10.5px;
+    width: clamp(46px, 13vw, 54px);
+    height: clamp(46px, 13vw, 54px);
+    font-size: 10px;
   }
 
   .t-jump {
-    width: 66px;
-    height: 66px;
-    font-size: 12px;
+    width: clamp(56px, 15.8vw, 66px);
+    height: clamp(56px, 15.8vw, 66px);
+    font-size: 11.5px;
   }
 }
 

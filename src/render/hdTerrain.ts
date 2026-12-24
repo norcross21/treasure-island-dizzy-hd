@@ -33,6 +33,7 @@ const BELLY_SPRITES = new Set([0x31]);
 const CLOUD_SPRITES = new Set([0x02, 0x03]);
 const TEMPLE_STONE_SPRITES = new Set([0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x70, 0x7b]);
 const TEMPLE_MOSS_SPRITES = new Set([0x74, 0x80]);
+const TREE_TRUNK_SPRITES = new Set([0x61, 0x62, 0x63]);
 const ALTAR_BEAM_SPRITE = 0x75;
 
 // Hand-painted bespoke HD Prop replacements (keep exact anchor & scale!)
@@ -64,6 +65,7 @@ export class HdTerrainCache {
   private readonly bellyPattern: CanvasPattern | null;
   private readonly cloudPattern: CanvasPattern | null;
   private readonly templeStonePattern: CanvasPattern | null;
+  private readonly trunkBarkPattern: CanvasPattern | null;
 
   // Reusable playfield-sized scratch canvases (eliminates ~100MB per-room GC stutter!)
   private readonly scratchMask: HTMLCanvasElement;
@@ -100,6 +102,7 @@ export class HdTerrainCache {
     this.bellyPattern = tmp.createPattern(this.buildBellySwatch(), 'repeat');
     this.cloudPattern = tmp.createPattern(this.buildCloudSwatch(), 'repeat');
     this.templeStonePattern = tmp.createPattern(this.buildTempleStoneSwatch(), 'repeat');
+    this.trunkBarkPattern = tmp.createPattern(this.buildTrunkBarkSwatch(), 'repeat');
   }
 
   public prewarmNeighbors(roomId: number): void {
@@ -376,6 +379,57 @@ export class HdTerrainCache {
     return c;
   }
 
+  private buildTrunkBarkSwatch(): HTMLCanvasElement {
+    // Rich hand-painted warm storybook cedar bark for Snoggles' Treehouse giant trunks (0x61/0x62/0x63)!
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createLinearGradient(0, 0, 256, 0);
+    g.addColorStop(0, '#78421b');
+    g.addColorStop(0.28, '#a4602a');
+    g.addColorStop(0.55, '#8c4e20');
+    g.addColorStop(0.82, '#693714');
+    g.addColorStop(1, '#78421b');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+
+    for (let x = 8; x < 256; x += 22) {
+      ctx.strokeStyle = 'rgba(46, 21, 7, 0.44)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let y = 0; y <= 256; y += 16) {
+        const bx = x + Math.sin((y / 256) * Math.PI * 2 + x * 0.08) * 4;
+        if (y === 0) ctx.moveTo(bx, y);
+        else ctx.lineTo(bx, y);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(248, 198, 128, 0.28)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let y = 0; y <= 256; y += 16) {
+        const bx = x + 4 + Math.sin((y / 256) * Math.PI * 2 + x * 0.08) * 4;
+        if (y === 0) ctx.moveTo(bx, y);
+        else ctx.lineTo(bx, y);
+      }
+      ctx.stroke();
+    }
+
+    for (const [kx, ky] of [
+      [58, 74],
+      [182, 168],
+      [120, 220],
+    ]) {
+      ctx.strokeStyle = 'rgba(44, 20, 6, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(kx, ky, 7, 13, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    return c;
+  }
+
   /**
    * Renders a masked material layer with hand-painted fill + sunlit top bevel + warm comic ink contour!
    * Uses pre-allocated playfield scratch canvases and tight dirty-rect blits (~10x faster, zero GC spikes!).
@@ -509,6 +563,7 @@ export class HdTerrainCache {
     const templeStoneBgTiles: [number, number, number, number][] = [];
     const templeStoneFgTiles: [number, number, number, number][] = [];
     const templeMossTiles: [number, number, number, number][] = [];
+    const treeTrunkTiles: [number, number, number, number][] = [];
     const altarBeamTiles: [number, number, number, number][] = [];
     const otherBgTiles: [number, number, number, number][] = [];
     const otherFgTiles: [number, number, number, number][] = [];
@@ -539,6 +594,7 @@ export class HdTerrainCache {
         if (solid) templeStoneFgTiles.push(tile);
         else templeStoneBgTiles.push(tile);
       } else if (TEMPLE_MOSS_SPRITES.has(sprId)) templeMossTiles.push(tile);
+      else if (TREE_TRUNK_SPRITES.has(sprId)) treeTrunkTiles.push(tile);
       else if (SAND_SPRITES.has(sprId)) sandTiles.push(tile);
       else if (GRASS_SPRITES.has(sprId)) grassTiles.push(tile);
       else if (ROCK_LIGHT_SPRITES.has(sprId)) rockLightTiles.push(tile);
@@ -611,6 +667,15 @@ export class HdTerrainCache {
       }
       ctx.restore();
     }
+
+    // 0b. Giant Storybook Treehouse Cedar Trunks (replaces retro dotted trunks across 15+ canopy rooms!)
+    this.drawPaintedMaterialLayer(
+      ctx,
+      treeTrunkTiles,
+      this.trunkBarkPattern,
+      '#341908',
+      'rgba(248, 206, 134, 0.32)'
+    );
 
     // 1. Background non-solid decorative tiles (huts, oak trees, shipwreck hulls, treehouse trunks, bushes, flowers)
     for (const [sprId, rx, ry] of otherBgTiles) {

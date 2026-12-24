@@ -3,6 +3,7 @@ import type {
   ActiveMessage,
   BubbleParticle,
   CheatFlags,
+  FloatingText,
   FxParticle,
   GameData,
   GameMode,
@@ -152,6 +153,7 @@ export class DizzyEngine {
   // Visual particles & ambient FX
   public bubbles: BubbleParticle[] = [];
   public particles: FxParticle[] = [];
+  public floatingTexts: FloatingText[] = [];
   public floatingNotice: { text: string; timer: number; color: string } | null = null;
   public nearbyPrompt: NearbyPrompt | null = null;
   public activeMessage: ActiveMessage | null = null;
@@ -244,6 +246,7 @@ export class DizzyEngine {
     this.screenShake = 0;
     this.bubbles = [];
     this.particles = [];
+    this.floatingTexts = [];
 
     // Copy 53 items
     this.items = this.data.items.map((it) => ({
@@ -325,6 +328,7 @@ export class DizzyEngine {
     this.prevY = ny;
     this.bubbles = [];
     this.particles = [];
+    this.floatingTexts = [];
     this.shopGreetedInRoom = false;
     this.collision.buildForRoom(this.getCurrentRoom());
 
@@ -354,6 +358,9 @@ export class DizzyEngine {
       this.visitedRooms.add(wrapped);
       if (wrapped !== 0x09 && wrapped !== 0x0a) {
         this.score += 1000;
+        if (this.visitedRooms.size > 1) {
+          this.spawnFloatingText(this.x + 12, Math.max(PLAY_TOP + 16, this.y - 24), '+1000', '#7dd3fc');
+        }
       }
     }
 
@@ -380,6 +387,11 @@ export class DizzyEngine {
 
   public showNotice(text: string, color = '#fff7d6'): void {
     this.floatingNotice = { text, timer: 2.8, color };
+  }
+
+  public spawnFloatingText(x: number, y: number, text: string, color = '#fde047'): void {
+    if (this.phase !== 'playing' && this.phase !== 'victory') return;
+    this.floatingTexts.push({ x, y, text, color, life: 0.95, maxLife: 0.95 });
   }
 
   public openMessage(msgId: number, speaker?: string): void {
@@ -806,11 +818,28 @@ export class DizzyEngine {
 
     for (let s = 0; s < steps; s++) {
       if (stepY < 0) {
-        // Use round egg crown (x+8..x+17) for ceiling checks so brushing a side cliff never kills jump velocity!
+        // Use round egg crown (x+8..x+17) for ceiling checks + Modern corner-nudge forgiveness!
         const nextY = this.y + stepY;
-        if (this.collision.isSpanSolid(this.x + 8, this.x + 17, nextY - 19, this.dynObjects, this.data, this.room)) {
-          this.vy = 0;
-          break;
+        const leftHit = this.collision.isSolid(this.x + 8, nextY - 19, this.dynObjects, this.data, this.room);
+        const midHit = this.collision.isSolid(this.x + 12, nextY - 19, this.dynObjects, this.data, this.room);
+        const rightHit = this.collision.isSolid(this.x + 17, nextY - 19, this.dynObjects, this.data, this.room);
+        if (leftHit || midHit || rightHit) {
+          let nudged = false;
+          if (this.mode === 'modern' && !midHit && leftHit !== rightHit) {
+            const dir = leftHit ? 1 : -1;
+            for (let shift = 1; shift <= 4; shift++) {
+              const nx = this.x + dir * shift;
+              if (!this.collision.isSpanSolid(nx + 8, nx + 17, nextY - 19, this.dynObjects, this.data, this.room)) {
+                this.x = nx;
+                nudged = true;
+                break;
+              }
+            }
+          }
+          if (!nudged) {
+            this.vy = 0;
+            break;
+          }
         }
         this.y = nextY;
         if (this.y < 66) {
@@ -1063,6 +1092,12 @@ export class DizzyEngine {
       } else if (p.kind === 'ember') {
         p.vy -= 25 * FIXED_DT;
       }
+    }
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.life -= FIXED_DT;
+      ft.y -= 20 * FIXED_DT;
+      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
     }
   }
 
@@ -1365,6 +1400,7 @@ export class DizzyEngine {
         this.score += 500;
         this.emitSound('coin');
         this.spawnBurst(it.x + 10, it.y + 8, '#ffd700', 18, 'sparkle');
+        this.spawnFloatingText(it.x + 10, it.y - 4, '+500', '#fde047');
         this.showNotice(`Gold Coin collected! (${this.coins}/30)`, '#ffd700');
         this.persistSave();
       }
@@ -1454,6 +1490,7 @@ export class DizzyEngine {
           this.justRevealedTimer = 0.45;
           this.emitSound('reveal');
           this.spawnBurst(bestItem.x + 10, bestItem.y + 8, '#ffe066', 14, 'sparkle');
+          this.spawnFloatingText(bestItem.x + 10, bestItem.y - 4, 'SECRET!', '#fde047');
           this.showNotice('Secret Gold Coin uncovered!', '#ffe066');
           return;
         }
@@ -1465,6 +1502,7 @@ export class DizzyEngine {
           this.score += 500;
           this.emitSound('coin');
           this.spawnBurst(bestItem.x + 10, bestItem.y + 8, '#ffd700', 18, 'sparkle');
+          this.spawnFloatingText(bestItem.x + 10, bestItem.y - 4, '+500', '#fde047');
           this.showNotice(`Gold Coin collected! (${this.coins}/30)`, '#ffd700');
           if (this.mode === 'modern') this.persistSave();
           return;

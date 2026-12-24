@@ -193,9 +193,18 @@ export class DizzyAudioEngine {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
       this.ctx = new AC();
+      // Gentle mastering compressor prevents clipping when 4 SoundMon channels + thunder SFX peak together!
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -12;
+      comp.knee.value = 18;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.14;
+      comp.connect(this.ctx.destination);
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.volume;
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.connect(comp);
 
       this.musicGain = this.ctx.createGain();
       this.musicGain.gain.value = this.musicEnabled ? 0.58 : 0;
@@ -252,6 +261,18 @@ export class DizzyAudioEngine {
           buf.copyToChannel(out, 0);
           this.synthBuffers.set(ins.id, buf);
         }
+      }
+    }
+  }
+
+  public setSuspendedByVisibility(hidden: boolean): void {
+    if (!this.ctx) return;
+    if (hidden) {
+      if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+    } else if (this.unlocked && this.audioStyle !== 'off') {
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+        this.nextRowTime = this.ctx.currentTime + 0.05;
       }
     }
   }
